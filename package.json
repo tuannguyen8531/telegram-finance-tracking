@@ -1,0 +1,30 @@
+{
+  "name": "telegram-finance-tracking",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "tunnel": "cloudflared tunnel --url http://127.0.0.1:8787",
+    "webhook:set": "node scripts/webhook.mjs",
+    "webhook:info": "node scripts/webhook.mjs --info",
+    "webhook:delete": "node scripts/webhook.mjs --delete",
+    "bot:commands": "node scripts/webhook.mjs --commands",
+    "deploy": "wrangler deploy",
+    "cf-typegen": "wrangler types",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "db:reset:local": "node scripts/reset-local-db.mjs",
+    "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "hono": "^4.7.0"
+  },
+  "devDependencies": {
+    "cloudflared": "^0.9.0",
+    "typescript": "^5.8.2",
+    "vitest": "^3.1.1",
+    "wrangler": "^4.12.0"
+  }
+}

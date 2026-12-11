@@ -1,0 +1,104 @@
+export type WalletType = 'CASH' | 'BANK' | 'EWALLET' | 'OTHER';
+export type CategoryType = 'INCOME' | 'EXPENSE';
+export type TransactionType = 'INCOME' | 'EXPENSE' | 'TRANSFER';
+export type BudgetStatus = 'WITHIN' | 'REACHED' | 'EXCEEDED';
+
+export interface Wallet {
+  id: string;
+  name: string;
+  type: WalletType;
+  openingBalance: number;
+  openedOn: string;
+  isArchived: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WalletWithBalance extends Wallet {
+  balance: number;
+}
+
+export interface Category {
+  id: string;
+  name: string;
+  type: CategoryType;
+  icon: string;
+  color: string;
+  sortOrder: number;
+  isArchived: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Transaction {
+  id: string;
+  date: string;
+  type: TransactionType;
+  amount: number;
+  walletId: string;
+  toWalletId: string;
+  categoryId: string;
+  note: string;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt: string;
+  revision: number;
+}
+
+export interface TransactionDetail extends Transaction {
+  walletName: string;
+  toWalletName: string;
+  categoryName: string;
+}
+
+export interface Budget {
+  id: string;
+  month: string;
+  categoryId: string;
+  amount: number;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt: string;
+  revision: number;
+}
+
+export interface BudgetWithUsage extends Budget {
+  categoryName: string;
+  spent: number;
+  remaining: number;
+  percentUsed: number;
+  status: BudgetStatus;
+}
+
+export interface Setting {
+  key: string;
+  value: string;
+}
+
+export interface ParsedTransactionDraft {
+  type: TransactionType;
+  amount: number;
+  date: string;
+  walletId: string;
+  walletName: string;
+  toWalletId: string;
+  toWalletName: string;
+  categoryId: string;
+  categoryName: string;
+  note: string;
+  source: 'ai' | 'fallback';
+  requestId?: string;
+}
+
+export interface PendingBatchTransactions {
+  drafts: Array<ParsedTransactionDraft & { requestId: string }>;
+}
+
+export interface WorkerSecrets {
+  TELEGRAM_BOT_TOKEN: string;
+  TELEGRAM_CHAT_ID?: string;
+  TELEGRAM_ALLOWED_USER_ID?: string;
+  TELEGRAM_WEBHOOK_SECRET?: string;
+}
+
+export type AppEnv = Env & WorkerSecrets;

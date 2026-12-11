@@ -1,0 +1,124 @@
+# Telegram Finance Tracking
+
+Ứng dụng quản lý thu chi cá nhân chạy trên **Cloudflare Workers + D1 (SQLite) + Workers AI**, thao tác trực tiếp qua **Telegram Bot** (Phase 1 — Backend & Bot, chưa dựng giao diện Web).
+
+## Tài liệu dự án
+
+- [Kế hoạch & đặc tả nghiệp vụ](docs/plan.md)
+- [Thiết kế cơ sở dữ liệu D1](docs/database.md)
+
+## Tính năng hiện có (Phase 1)
+
+- **Cơ sở dữ liệu D1 chuẩn 5 bảng:** `wallets`, `categories` (seed sẵn 13 danh mục thu/chi), `transactions` (soft delete, khôi phục, optimistic locking qua `revision`, idempotency), `budgets` (unique active theo tháng/danh mục, 3 trạng thái `WITHIN` / `REACHED` / `EXCEEDED`), `settings`.
+- **Nhập 1 hoặc nhiều giao dịch bằng tiếng Việt tự nhiên (Workers AI):**
+  - Sử dụng mô hình `@cf/google/gemma-4-26b-a4b-it` (`enable_thinking: false`) kèm bộ phân tích dự phòng (`fallbackParseTransactions`) hỗ trợ cả viết tắt (`45k`, `1.5tr`, `1tr5`) và dấu câu cuối dòng (`"Mua truyện 60k."`).
+  - Hỗ trợ nhắn một hoặc nhiều khoản cùng lúc (ví dụ `"sáng ăn phở 45k, trưa cơm 50k, chiều đổ xăng 60k"`) -> hiện xem trước kèm nút **Lưu giao dịch / Lưu tất cả / Hủy** và cảnh báo ngay nếu chạm/vượt ngân sách tháng.
+- **Kỷ luật dữ liệu tài chính chặt chẽ:** Chặn ngày tương lai, chặn ngày trước ngày mở ví (`openedOn`), chặn lưu trữ ví còn số dư khác `0`, chống trùng tên danh mục active cùng loại (chuẩn hóa NFC giữ dấu tiếng Việt), chặn đổi loại danh mục đã phát sinh giao dịch hoặc ngân sách, chống trùng `update_id` và `requestId`.
+- **Bảo mật hai lớp:** Xác thực `X-Telegram-Bot-Api-Secret-Token` bằng `timingSafeEqual` (Web Crypto SHA-256) và khóa quyền truy cập theo `TELEGRAM_ALLOWED_USER_ID` / `TELEGRAM_CHAT_ID`.
+- **Xuất Excel (CSV UTF-8 BOM):** Lệnh `/export [YYYY-MM]` gửi tệp `.csv` có BOM UTF-8 và lớp chống Formula Injection, mở trực tiếp bằng Microsoft Excel hiển thị chuẩn tiếng Việt.
+
+## Khởi chạy cục bộ (Local)
+
+```powershell
+# 1. Cài dependencies (bao gồm wrangler, vitest, cloudflared)
+npm install
+
+# 2. Sinh type Cloudflare bindings
+npm run cf-typegen
+
+# 3. Chạy D1 migrations trên máy local
+npm run db:migrate:local
+
+# 4. Tạo file .dev.vars (hoặc dùng .env) từ mẫu và điền token của bạn
+Copy-Item .dev.vars.example .dev.vars
+
+# 5. Tạo chuỗi ngẫu nhiên cho TELEGRAM_WEBHOOK_SECRET (tùy chọn ở local, khuyên dùng khi deploy)
+node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+```
+
+## Test Telegram 2 chiều ngay trên máy Local
+
+Gói gọn hoàn toàn trong dự án (không cần cài công cụ ngoài hệ thống):
+
+```powershell
+# Cửa sổ 1: Chạy Worker + D1 cục bộ (http://127.0.0.1:8787)
+npm run dev
+
+# Cửa sổ 2: Mở đường hầm HTTPS tạm (dùng cloudflared cài sẵn trong dự án)
+npm run tunnel
+# -> Copy URL dạng https://xxx.trycloudflare.com
+
+# Cửa sổ 3: Gắn Webhook của Telegram trỏ về URL vừa mở (tự đọc biến từ .dev.vars / .env)
+npm run webhook:set -- https://xxx.trycloudflare.com
+```
+
+> **Lưu ý:** Nếu `trycloudflare.com` báo lỗi giới hạn tần suất (`status 429`), có thể mở đường hầm tạm thay thế bằng lệnh có sẵn trên Windows:
+> `ssh -R 80:127.0.0.1:8787 nokey@localhost.run` rồi truyền URL `https://...lhr.life` vào `npm run webhook:set -- <url>`.
+
+Các lệnh quản lý local khác:
+
+```powershell
+npm run webhook:info     # Kiểm tra webhook đang gắn với Telegram
+npm run webhook:delete   # Gỡ webhook khỏi Telegram
+npm run bot:commands     # Đồng bộ 21 gợi ý lệnh (Menu) lên Telegram
+npm run db:reset:local   # Xóa sạch dữ liệu thử trên D1 local và chạy lại migrations
+```
+
+## Triển khai lên Cloudflare (Production)
+
+```powershell
+# 1. Tạo cơ sở dữ liệu D1 trên Cloudflare (chỉ chạy 1 lần)
+npx wrangler d1 create telegram-finance-tracking-db
+# -> Copy database_id dán vào wrangler.jsonc
+
+# 2. Chạy migrations lên D1 remote
+npm run db:migrate:remote
+
+# 3. Deploy Worker
+npm run deploy
+
+# 4. Nạp các khóa bí mật (Secrets)
+npx wrangler secret put TELEGRAM_BOT_TOKEN
+npx wrangler secret put TELEGRAM_CHAT_ID
+npx wrangler secret put TELEGRAM_WEBHOOK_SECRET
+
+# 5. Gắn Webhook về Worker chính thức & đồng bộ menu gợi ý lệnh
+npm run webhook:set -- https://<worker-url>.workers.dev
+npm run bot:commands
+npm run webhook:info
+```
+
+Sau khi deploy xong, kiểm tra trạng thái kết nối D1 bằng `GET https://<worker-url>.workers.dev/health` (kết quả chuẩn: `{"ok":true,"schemaVersion":1}`).
+
+## Kiểm thử & Phát triển
+
+```powershell
+npm run typecheck   # Kiểm tra kiểu TypeScript (tsc --noEmit)
+npm test            # Chạy toàn bộ bộ kiểm thử Vitest (gồm SQLite thật qua node:sqlite)
+```
+
+## Lệnh Telegram Bot
+
+| Lệnh | Công dụng |
+| --- | --- |
+| `<tin nhắn tự nhiên>` | Workers AI bóc tách 1 hoặc nhiều giao dịch & hiện nút xác nhận |
+| `/wallet <tên> <CASH\|BANK\|EWALLET\|OTHER> [số_dư]` | Tạo ví mới |
+| `/wallets` hoặc `/balance` | Xem số dư động của các ví & tổng tài sản |
+| `/wallet_edit <cũ> \| <mới\|-> \| <loại\|-> \| <số_dư\|->` | Sửa tên, loại hoặc số dư ban đầu của ví |
+| `/wallet_archive <tên_ví>` | Lưu trữ ví (chỉ khi số dư = 0) |
+| `/categories` | Xem danh mục thu/chi |
+| `/cat_add <INCOME\|EXPENSE> <tên>` | Thêm danh mục mới |
+| `/cat_archive <tên> [INCOME\|EXPENSE]` | Lưu trữ danh mục |
+| `/today` | Tổng kết thu chi hôm nay |
+| `/month [YYYY-MM]` | Tổng kết thu chi theo tháng |
+| `/year [YYYY]` | Tổng kết thu chi theo năm |
+| `/report <YYYY-MM-DD> <YYYY-MM-DD>` | Tổng kết theo khoảng ngày tùy chọn |
+| `/budget <số_tiền> [danh_mục] [YYYY-MM]` | Đặt/cập nhật hạn mức ngân sách |
+| `/budgets [YYYY-MM]` | Xem tiến độ & trạng thái ngân sách |
+| `/budget_delete [danh_mục] [YYYY-MM]` | Xóa mềm ngân sách |
+| `/recent [số_lượng]` | Xem các giao dịch gần nhất kèm mã ngắn |
+| `/search <từ_khóa>` | Tìm kiếm giao dịch theo ghi chú |
+| `/edit <mã_ngắn> amount=... date=YYYY-MM-DD note=...` | Sửa giao dịch đã lưu (có kiểm tra `revision`) |
+| `/delete <mã_ngắn>` | Xóa mềm giao dịch |
+| `/restore <mã_ngắn>` | Khôi phục giao dịch đã xóa mềm |
+| `/export [YYYY-MM]` | Xuất tệp CSV (UTF-8 BOM, mở đẹp bằng Excel) |
