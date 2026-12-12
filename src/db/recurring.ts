@@ -318,6 +318,14 @@ export async function processDueRecurringRules(
         await markProcessed().run();
         continue;
       }
+      if (err instanceof AppError && err.code === 'CONFLICT') {
+        // A concurrent run may have committed after our duplicate check.
+        const processed = await db
+          .prepare('SELECT 1 FROM recurring_rules WHERE id = ? AND last_run_month >= ?')
+          .bind(rule.id, currentMonth)
+          .first();
+        if (processed) continue;
+      }
       skipped.push({
         rule,
         reason: err instanceof AppError ? err.message : 'Lỗi không xác định',

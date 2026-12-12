@@ -90,7 +90,9 @@ it('FIN-05 retries a failed month marker once and respects soft deletion', async
   expect((await run()).skipped).toHaveLength(1);
   expect(rows()).toHaveLength(0);
   db.sqlite.exec('DROP TRIGGER fail');
-  await Promise.all([run(), run()]);
+  const runs = await Promise.all([run(), run()]);
+  expect(runs.flatMap(r => r.created)).toHaveLength(1);
+  expect(runs.flatMap(r => r.skipped)).toEqual([]);
   expect(rows()).toMatchObject([{ date }]);
   await softDeleteTransaction(db, String(rows()[0]!.id));
   db.sqlite.exec('UPDATE recurring_rules SET last_run_month=NULL');
