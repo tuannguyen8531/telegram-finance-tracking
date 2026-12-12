@@ -1,3 +1,4 @@
+import { answerFinanceQuestion } from '../ai/analyst';
 import { parseTransactionMessages } from '../ai/parser';
 import { listBudgetsWithUsage, softDeleteBudget, upsertBudget } from '../db/budgets';
 import {
@@ -6,6 +7,13 @@ import {
   findCategoryByName,
   listCategories,
 } from '../db/categories';
+import {
+  createDebt,
+  deleteDebt,
+  findDebtByShortId,
+  listDebts,
+  settleDebt,
+} from '../db/debts';
 import {
   createRecurringRule,
   deleteRecurringRule,
@@ -63,7 +71,7 @@ function formatHelp(): string {
     '• <code>nhận lương 20tr vào VCB</code>',
     '• <code>chuyển 2tr từ VCB sang Tiền mặt</code>',
     '• <code>sáng ăn phở 45k, trưa cơm 50k, chiều đổ xăng 60k</code>',
-    '• Hoặc gửi trực tiếp <b>ảnh hóa đơn / biên lai chuyển khoản</b> (có thể kèm chú thích)',
+    '• Hoặc gửi trực tiếp <b>ảnh hóa đơn / biên lai</b> hoặc <b>tin nhắn thoại (Voice)</b>',
     '• Khi xem trước có thể bấm <b>Đổi ví / Đổi danh mục</b> hoặc <b>Reply</b> để sửa nhanh',
     '',
     '<b>2. Quản lý ví:</b>',
@@ -97,11 +105,14 @@ function formatHelp(): string {
     '• Chi tiết: <code>/recurring add &lt;ngày&gt; | &lt;loại&gt; | &lt;số_tiền&gt; | &lt;ví&gt; | &lt;danh_mục/ví_đích&gt; | &lt;tên&gt;</code>',
     '• <code>/recurring pause|resume|delete &lt;mã&gt;</code> | <code>/recurring run</code>',
     '',
-    '<b>7. Mẫu giao dịch nhanh (/quick):</b>',
+    '<b>7. Mẫu nhanh (/quick), Vay/Nợ (/debt) &amp; Hỏi AI (/ask):</b>',
     '• <code>/quick</code> — Mở nút bấm ghi nhanh 1 chạm',
     '• Tự nhiên: <code>/quick add cà phê sáng 35k tiền mặt</code>',
     '• Chi tiết: <code>/quick add &lt;loại&gt; | &lt;số_tiền&gt; | &lt;ví&gt; | &lt;danh_mục/ví_đích&gt; | &lt;tên&gt;</code>',
     '• <code>/quick delete &lt;mã&gt;</code>',
+    '• <code>/debt</code> — Sổ Vay / Cho vay (có nút Đã trả 1 chạm)',
+    '• <code>/debt add &lt;LENT|BORROWED&gt; | &lt;người&gt; | &lt;số_tiền&gt; | &lt;ví&gt; [| &lt;ghi_chú&gt;] [| &lt;hạn_trả&gt;]</code>',
+    '• <code>/ask &lt;câu hỏi&gt;</code> — Hỏi AI phân tích sổ thu chi',
   ].join('\n');
 }
 
@@ -1113,6 +1124,192 @@ export async function handleSlashCommand(
         await tg.sendMessage(
           chatId,
           'Lệnh con không hợp lệ. Dùng: <code>/quick</code>, <code>/quick add ...</code>, hoặc <code>/quick delete &lt;mã&gt;</code>.',
+        );
+        return;
+      }
+
+      case '/ask': {
+        if (!argsText) {
+          await tg.sendMessage(
+            chatId,
+            [
+              'Cú pháp: <code>/ask &lt;câu hỏi về sổ thu chi&gt;</code>',
+              'Ví dụ:',
+              '• <code>/ask tháng này ăn uống có tăng so với tháng trước không?</code>',
+              '• <code>/ask tuần này khoản nào tốn tiền nhất?</code>',
+            ].join('\n'),
+          );
+          return;
+        }
+        const answer = await answerFinanceQuestion(db, ai, argsText, today);
+        await tg.sendMessage(chatId, escapeHtml(answer));
+        return;
+      }
+
+      case '/debt': {
+        const sub = rest[0]?.toLowerCase() ?? '';
+        const subArgs = argsText.slice(sub.length).trim();
+
+        if (!sub || sub === 'list' || sub === 'all') {
+          const includeSettled = sub === 'all';
+          const debts = await listDebts(db, includeSettled);
+          if (debts.length === 0) {
+            await tg.sendMessage(
+              chatId,
+              [
+                includeSettled
+                  ? 'Chưa có khoản vay/cho vay nào.'
+                  : 'Hiện không có khoản vay/cho vay nào đang mở.',
+                '',
+                'Thêm mới bằng cú pháp:',
+                '<code>/debt add &lt;LENT|BORROWED&gt; | &lt;tên_người&gt; | &lt;số_tiền&gt; | &lt;ví&gt; [| &lt;ghi_chú&gt;] [| &lt;hạn_trả&gt;]</code>',
+                'Ví dụ: <code>/debt add LENT | Minh | 500k | VCB | Ứng tiền ăn</code>',
+              ].join('\n'),
+            );
+            return;
+          }
+
+          const lentOpen = debts.filter((d) => d.status === 'OPEN' && d.direction === 'LENT');
+          const borrowedOpen = debts.filter(
+            (d) => d.status === 'OPEN' && d.direction === 'BORROWED',
+          );
+          const totalLent = lentOpen.reduce((s, d) => s + d.amount, 0);
+          const totalBorrowed = borrowedOpen.reduce((s, d) => s + d.amount, 0);
+
+          const lines: string[] = [
+            includeSettled
+              ? '<b>Toàn bộ sổ Vay / Cho vay:</b>'
+              : '<b>Khoản Vay / Cho vay đang mở:</b>',
+            '',
+            ...debts.map((d) => {
+              const dirLabel = d.direction === 'LENT' ? 'Cho vay' : 'Đang vay';
+              const statusTag = d.status === 'SETTLED' ? ' [Đã tất toán]' : '';
+              const duePart = d.dueDate ? ` | Hạn: ${d.dueDate}` : '';
+              const notePart = d.note ? ` — ${escapeHtml(d.note)}` : '';
+              return `• <code>${d.id.slice(0, 8)}</code> | <b>${dirLabel}</b> ${escapeHtml(d.person)}: <b>${formatVnd(d.amount)}</b> (${escapeHtml(d.walletName)}${duePart})${notePart}${statusTag}`;
+            }),
+          ];
+
+          if (totalLent > 0 || totalBorrowed > 0) {
+            lines.push('');
+            if (totalLent > 0) lines.push(`• Tổng đang cho vay: <code>${formatVnd(totalLent)}</code>`);
+            if (totalBorrowed > 0) lines.push(`• Tổng đang đi vay: <code>${formatVnd(totalBorrowed)}</code>`);
+          }
+
+          lines.push(
+            '',
+            '<i>Lệnh: /debt add ..., /debt settle &lt;mã&gt;, /debt delete &lt;mã&gt;, /debt all</i>',
+          );
+
+          const openDebts = debts.filter((d) => d.status === 'OPEN').slice(0, 10);
+          const buttons = openDebts.map((d) => ({
+            text: `Đã trả: ${d.person} (${formatVnd(d.amount)})`,
+            callback_data: `ds:${d.id}`,
+          }));
+          const rows: Array<Array<{ text: string; callback_data: string }>> = [];
+          for (let i = 0; i < buttons.length; i += 2) {
+            rows.push(buttons.slice(i, i + 2));
+          }
+
+          await tg.sendMessage(
+            chatId,
+            lines.join('\n'),
+            rows.length > 0 ? { inlineKeyboard: rows } : undefined,
+          );
+          return;
+        }
+
+        if (sub === 'add') {
+          const parts = subArgs.split('|').map((p) => p.trim());
+          if (parts.length < 4) {
+            await tg.sendMessage(
+              chatId,
+              'Cú pháp: <code>/debt add &lt;LENT|BORROWED&gt; | &lt;tên_người&gt; | &lt;số_tiền&gt; | &lt;ví&gt; [| &lt;ghi_chú&gt;] [| &lt;hạn_trả&gt;]</code>\nVí dụ: <code>/debt add LENT | Minh | 500k | VCB | Ứng tiền ăn</code>',
+            );
+            return;
+          }
+
+          const amount = parseVietnameseAmount(parts[2]!);
+          if (amount === null || amount <= 0) {
+            throw new AppError('VALIDATION_ERROR', `Không hiểu số tiền "${parts[2]}".`);
+          }
+
+          const wallet = await findWalletByName(db, parts[3]!);
+          if (!wallet) {
+            throw new AppError('NOT_FOUND', `Không tìm thấy ví "${parts[3]}".`);
+          }
+
+          let note = '';
+          let dueDate: string | undefined;
+          for (const extra of parts.slice(4)) {
+            if (!extra) continue;
+            const parsedDate = parseFlexibleDate(extra, today);
+            if (parsedDate && !dueDate) {
+              dueDate = parsedDate;
+            } else {
+              note = note ? `${note} | ${extra}` : extra;
+            }
+          }
+
+          const created = await createDebt(db, {
+            direction: parts[0]!,
+            person: parts[1]!,
+            amount,
+            walletId: wallet.id,
+            note,
+            dueDate,
+          });
+
+          const dirLabel = created.direction === 'LENT' ? 'Cho vay / Ứng trước' : 'Đi vay';
+          await tg.sendMessage(
+            chatId,
+            `<b>Đã ghi sổ ${dirLabel}</b> (<code>${created.id.slice(0, 8)}</code>)\n` +
+              `• Đối tượng: <b>${escapeHtml(created.person)}</b>\n` +
+              `• Số tiền: <b>${formatVnd(created.amount)}</b> (${escapeHtml(created.walletName)})\n` +
+              (created.dueDate ? `• Hạn trả: <code>${created.dueDate}</code>\n` : '') +
+              (created.note ? `• Ghi chú: ${escapeHtml(created.note)}` : ''),
+          );
+          return;
+        }
+
+        if (sub === 'settle') {
+          if (!subArgs) {
+            await tg.sendMessage(chatId, 'Cú pháp: <code>/debt settle &lt;mã_ngắn&gt;</code>');
+            return;
+          }
+          const debt = await findDebtByShortId(db, subArgs);
+          if (!debt) {
+            throw new AppError('NOT_FOUND', `Không tìm thấy khoản vay/nợ "${subArgs}".`);
+          }
+          const { transaction } = await settleDebt(db, debt.id, today);
+          await tg.sendMessage(
+            chatId,
+            `<b>Đã tất toán khoản ${debt.direction === 'LENT' ? 'cho vay' : 'đi vay'} với ${escapeHtml(debt.person)}</b>\n` +
+              `• Đã tự ghi giao dịch ${transaction.type} <b>${formatVnd(transaction.amount)}</b> (<code>${transaction.id.slice(0, 8)}</code>) vào ví <b>${escapeHtml(debt.walletName)}</b>.`,
+          );
+          return;
+        }
+
+        if (sub === 'delete') {
+          if (!subArgs) {
+            await tg.sendMessage(chatId, 'Cú pháp: <code>/debt delete &lt;mã_ngắn&gt;</code>');
+            return;
+          }
+          const debt = await findDebtByShortId(db, subArgs);
+          if (!debt) {
+            throw new AppError('NOT_FOUND', `Không tìm thấy khoản vay/nợ "${subArgs}".`);
+          }
+          await deleteDebt(db, debt.id);
+          await tg.sendMessage(
+            chatId,
+            `Đã xóa khoản vay/nợ với <b>${escapeHtml(debt.person)}</b> (${formatVnd(debt.amount)}).`,
+          );
+          return;
+        }
+
+        await tg.sendMessage(
+          chatId,
+          'Lệnh con không hợp lệ. Dùng: <code>/debt</code>, <code>/debt all</code>, <code>/debt add ...</code>, <code>/debt settle &lt;mã&gt;</code>, hoặc <code>/debt delete &lt;mã&gt;</code>.',
         );
         return;
       }

@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { runDailyCron } from './cron';
+import { runDailyCron, runEveningCron } from './cron';
 import { verifySchemaVersion } from './db/settings';
 import { handleTelegramUpdate, type TelegramUpdate } from './telegram/webhook';
 import type { AppEnv } from './types';
@@ -52,15 +52,18 @@ app.post('/telegram/webhook', async (c) => {
 export default {
   fetch: app.fetch,
   async scheduled(
-    _controller: ScheduledController,
+    controller: ScheduledController,
     env: AppEnv,
     ctx: ExecutionContext,
   ): Promise<void> {
+    const runner =
+      controller.cron === '0 15 * * *' ? runEveningCron(env) : runDailyCron(env);
     ctx.waitUntil(
-      runDailyCron(env).catch((err) => {
+      runner.catch((err) => {
         console.error(
           JSON.stringify({
-            event: 'daily_cron_error',
+            event: 'scheduled_cron_error',
+            cron: controller.cron,
             error: err instanceof Error ? err.name : 'UnknownError',
           }),
         );

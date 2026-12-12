@@ -3,6 +3,7 @@ import { isValidCalendarDate, shiftDays } from '../utils/datetime';
 import { normalizeVietnamese, parseVietnameseAmount } from '../utils/format';
 
 const AI_MODEL = '@cf/google/gemma-4-26b-a4b-it' as const;
+const WHISPER_MODEL = '@cf/openai/whisper-large-v3-turbo' as const;
 const MAX_BATCH_DRAFTS = 100;
 
 interface RawAiResult {
@@ -444,17 +445,57 @@ export async function parseTransactionMessage(
 }
 
 /**
- * Converts binary image bytes into a base64 data URI using chunked conversion
+ * Converts binary bytes into a raw base64 string using chunked conversion
  * to stay fast and avoid call-stack limits on Cloudflare Workers.
  */
-export function bytesToDataUrl(bytes: Uint8Array, mimeType = 'image/jpeg'): string {
+export function bytesToBase64(bytes: Uint8Array): string {
   const CHUNK_SIZE = 0x8000;
   let binary = '';
   for (let i = 0; i < bytes.length; i += CHUNK_SIZE) {
     const chunk = bytes.subarray(i, i + CHUNK_SIZE);
     binary += String.fromCharCode(...chunk);
   }
-  return `data:${mimeType};base64,${btoa(binary)}`;
+  return btoa(binary);
+}
+
+/**
+ * Converts binary image bytes into a base64 data URI.
+ */
+export function bytesToDataUrl(bytes: Uint8Array, mimeType = 'image/jpeg'): string {
+  return `data:${mimeType};base64,${bytesToBase64(bytes)}`;
+}
+
+/**
+ * Transcribes Vietnamese voice messages using Cloudflare Workers AI Whisper Large v3 Turbo.
+ */
+export async function transcribeVietnameseAudio(
+  ai: Ai,
+  audioBytes: Uint8Array,
+): Promise<string> {
+  if (audioBytes.byteLength === 0) {
+    return '';
+  }
+
+  try {
+    const response = await ai.run(WHISPER_MODEL, {
+      audio: bytesToBase64(audioBytes),
+      language: 'vi',
+      task: 'transcribe',
+      vad_filter: true,
+    });
+    if (typeof response === 'object' && response !== null && 'text' in response) {
+      return String((response as { text?: unknown }).text ?? '').trim();
+    }
+  } catch (err) {
+    console.warn(
+      JSON.stringify({
+        event: 'workers_ai_whisper_failed',
+        reason: err instanceof Error ? err.message : 'unknown',
+      }),
+    );
+  }
+
+  return '';
 }
 
 /**

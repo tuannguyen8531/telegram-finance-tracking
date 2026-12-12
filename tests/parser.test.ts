@@ -5,6 +5,7 @@ import {
   fallbackParseTransaction,
   fallbackParseTransactions,
   parseTransactionImage,
+  transcribeVietnameseAudio,
 } from '../src/ai/parser';
 import { buildPreviewKeyboard, pickBestPhotoFileId } from '../src/telegram/webhook';
 import type { Category, ParsedTransactionDraft, Wallet } from '../src/types';
@@ -367,5 +368,16 @@ describe('buildPreviewKeyboard', () => {
     expect(rows[0]?.[0]?.callback_data).toBe('confirm:tok123');
     expect(rows[1]?.[0]?.callback_data).toBe('ew:tok123');
     expect(rows[1]?.[1]?.callback_data).toBe('ec:tok123');
+  });
+});
+
+describe('transcribeVietnameseAudio', () => {
+  it('calls Whisper Large v3 Turbo with base64 audio and returns transcript', async () => {
+    const run = vi.fn().mockResolvedValue({ text: '  vừa đổ xăng 70k tiền mặt  ' });
+    const mockAi = { run } as unknown as Ai;
+
+    const transcript = await transcribeVietnameseAudio(mockAi, new Uint8Array([1, 2, 3, 4]));
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(transcript).toBe('vừa đổ xăng 70k tiền mặt');
   });
 });

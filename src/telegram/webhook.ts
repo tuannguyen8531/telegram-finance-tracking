@@ -3,9 +3,11 @@ import {
   bytesToDataUrl,
   parseTransactionImage,
   parseTransactionMessages,
+  transcribeVietnameseAudio,
 } from '../ai/parser';
 import { listBudgetsWithUsage } from '../db/budgets';
 import { listCategories } from '../db/categories';
+import { settleDebt } from '../db/debts';
 import {
   consumePendingAction,
   createPendingAction,
@@ -47,6 +49,13 @@ export interface TelegramDocument {
   file_size?: number;
 }
 
+export interface TelegramVoice {
+  file_id: string;
+  duration?: number;
+  mime_type?: string;
+  file_size?: number;
+}
+
 export interface TelegramUpdate {
   update_id: number;
   message?: {
@@ -57,6 +66,8 @@ export interface TelegramUpdate {
     caption?: string;
     photo?: TelegramPhotoSize[];
     document?: TelegramDocument;
+    voice?: TelegramVoice;
+    audio?: TelegramVoice;
     reply_to_message?: {
       message_id: number;
     };
@@ -75,6 +86,8 @@ export interface TelegramUpdate {
 const MAX_PHOTO_DIMENSION = 1280;
 const MAX_PHOTO_BYTES = 2_500_000;
 const MAX_IMAGE_DOCUMENT_BYTES = 4 * 1024 * 1024;
+const MAX_VOICE_BYTES = 4 * 1024 * 1024;
+const MAX_VOICE_DURATION_SEC = 120;
 const MAX_CSV_DOCUMENT_BYTES = 1024 * 1024;
 
 /**
@@ -250,6 +263,24 @@ export async function handleTelegramUpdate(
       await deletePendingAction(env.DB, token, chatId);
       await tg.answerCallbackQuery(cb.id, 'Đã hủy.');
       await tg.editMessageText(chatId, messageId, 'Đã hủy giao dịch.');
+      return;
+    }
+
+    if (action === 'ds') {
+      try {
+        const tz = await getTimezone(env.DB);
+        const today = todayInTimezone(tz);
+        const { debt, transaction } = await settleDebt(env.DB, token, today);
+        await tg.answerCallbackQuery(cb.id, `Đã tất toán với ${debt.person}!`);
+        await tg.sendMessage(
+          chatId,
+          `<b>Đã tất toán khoản ${debt.direction === 'LENT' ? 'cho vay' : 'đi vay'} với ${escapeHtml(debt.person)}</b>\n` +
+            `• Đã tự ghi giao dịch ${transaction.type} <b>${formatVnd(transaction.amount)}</b> (<code>${transaction.id.slice(0, 8)}</code>) vào ví <b>${escapeHtml(debt.walletName)}</b>.`,
+        );
+      } catch (err) {
+        const msg = err instanceof AppError ? err.message : 'Không thể tất toán khoản này.';
+        await tg.answerCallbackQuery(cb.id, msg);
+      }
       return;
     }
 
@@ -587,6 +618,8 @@ export async function handleTelegramUpdate(
 
   const hasPhoto = Array.isArray(message.photo) && message.photo.length > 0;
   const hasImageDocument = Boolean(message.document?.mime_type?.startsWith('image/'));
+  const voiceMedia = message.voice ?? message.audio;
+  const hasVoice = Boolean(voiceMedia?.file_id);
   const hasCsvDocument = Boolean(
     message.document &&
       (message.document.mime_type === 'text/csv' ||
@@ -594,7 +627,7 @@ export async function handleTelegramUpdate(
   );
   const hasText = Boolean(message.text);
 
-  if (!hasText && !hasPhoto && !hasImageDocument && !hasCsvDocument) {
+  if (!hasText && !hasPhoto && !hasImageDocument && !hasCsvDocument && !hasVoice) {
     return;
   }
 
@@ -603,6 +636,119 @@ export async function handleTelegramUpdate(
 
   if (senderId !== allowedUserId) {
     await tg.sendMessage(chatId, 'Bot này là sổ chi tiêu cá nhân, không phục vụ tài khoản khác.');
+    return;
+  }
+
+  // 2a-voice. Handle Telegram voice note / audio message via Workers AI Whisper
+  if (hasVoice && voiceMedia) {
+    if (voiceMedia.file_size && voiceMedia.file_size > MAX_VOICE_BYTES) {
+      await tg.sendMessage(chatId, 'Tin nhắn thoại quá lớn (tối đa 4MB).');
+      return;
+    }
+    if (voiceMedia.duration && voiceMedia.duration > MAX_VOICE_DURATION_SEC) {
+      await tg.sendMessage(chatId, 'Tin nhắn thoại quá dài (tối đa 2 phút).');
+      return;
+    }
+
+    const [wallets, categories, tz] = await Promise.all([
+      listWallets(env.DB),
+      listCategories(env.DB),
+      getTimezone(env.DB),
+    ]);
+
+    if (wallets.length === 0) {
+      await tg.sendMessage(
+        chatId,
+        'Bạn cần tạo ít nhất một ví trước khi ghi giao dịch.\nVí dụ: <code>/wallet Tiền mặt | CASH | 500k</code>',
+      );
+      return;
+    }
+
+    const today = todayInTimezone(tz);
+    const statusMsgId = await tg.sendMessage(chatId, 'Đang nghe tin nhắn thoại...');
+
+    const replyVoiceResult = async (
+      body: string,
+      inlineKeyboard?: InlineKeyboardButton[][],
+    ): Promise<void> => {
+      if (statusMsgId !== null) {
+        await tg.editMessageText(chatId, statusMsgId, body, { inlineKeyboard });
+      } else {
+        await tg.sendMessage(chatId, body, { inlineKeyboard });
+      }
+    };
+
+    ctx.waitUntil(
+      (async () => {
+        try {
+          const downloaded = await tg.downloadFile(voiceMedia.file_id, MAX_VOICE_BYTES);
+          if (!downloaded) {
+            await replyVoiceResult('Không thể tải tin nhắn thoại từ Telegram. Vui lòng thử lại.');
+            return;
+          }
+
+          const transcript = await transcribeVietnameseAudio(env.AI, downloaded.bytes);
+          if (!transcript) {
+            await replyVoiceResult('Chưa nghe rõ nội dung trong tin nhắn thoại. Vui lòng nói rõ hơn và thử lại.');
+            return;
+          }
+
+          const drafts = await parseTransactionMessages(
+            env.AI,
+            transcript,
+            wallets,
+            categories,
+            today,
+          );
+          if (drafts.length === 0) {
+            await replyVoiceResult(
+              `<i>Nghe được: "${escapeHtml(transcript)}"</i>\n\nChưa nhận diện được số tiền giao dịch từ nội dung này.`,
+            );
+            return;
+          }
+
+          const pendingPayload: PendingBatchTransactions = {
+            drafts: drafts.map((d) => ({ ...d, requestId: newId() })),
+            previewMessageId: statusMsgId ?? undefined,
+          };
+
+          const token = await createPendingAction(
+            env.DB,
+            chatId,
+            'CREATE_TRANSACTION',
+            pendingPayload,
+          );
+          await pruneExpiredPendingActions(env.DB);
+
+          const previewText = `<i>Nghe được: "${escapeHtml(transcript)}"</i>\n\n${formatBatchDraftPreview(drafts)}`;
+          const keyboard = buildPreviewKeyboard(token, drafts);
+
+          if (statusMsgId !== null) {
+            await tg.editMessageText(chatId, statusMsgId, previewText, {
+              inlineKeyboard: keyboard,
+            });
+          } else {
+            const sentMsgId = await tg.sendMessage(chatId, previewText, {
+              inlineKeyboard: keyboard,
+            });
+            if (sentMsgId !== null) {
+              await updatePendingAction(env.DB, token, chatId, {
+                ...pendingPayload,
+                previewMessageId: sentMsgId,
+              });
+            }
+          }
+        } catch (err) {
+          console.error(
+            JSON.stringify({
+              event: 'telegram_voice_error',
+              error: err instanceof Error ? err.name : 'UnknownError',
+            }),
+          );
+          await replyVoiceResult('Đã xảy ra lỗi khi xử lý tin nhắn thoại. Vui lòng thử lại sau.');
+        }
+      })(),
+    );
     return;
   }
 

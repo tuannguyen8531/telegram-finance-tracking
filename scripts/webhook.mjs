@@ -52,6 +52,8 @@ const BOT_COMMANDS = [
   { command: 'export', description: 'Xuất file CSV mở bằng Excel' },
   { command: 'recurring', description: 'Quản lý giao dịch định kỳ hàng tháng' },
   { command: 'quick', description: 'Mẫu giao dịch nhanh (ghi 1 chạm)' },
+  { command: 'debt', description: 'Theo dõi Vay / Cho vay / Ứng tiền nhóm' },
+  { command: 'ask', description: 'Hỏi AI phân tích chi tiêu từ sổ sách' },
   { command: 'help', description: 'Xem hướng dẫn sử dụng chi tiết' },
 ];
 

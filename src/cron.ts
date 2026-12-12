@@ -5,7 +5,7 @@ import { getSetting, getTimezone, setSetting } from './db/settings';
 import { getPeriodSummary, listTransactions } from './db/transactions';
 import { TelegramClient } from './telegram/client';
 import type { AppEnv } from './types';
-import { todayInTimezone } from './utils/datetime';
+import { shiftDays, todayInTimezone } from './utils/datetime';
 import { buildCsv, escapeHtml, formatVnd } from './utils/format';
 
 function getPreviousMonth(yyyyMm: string): string {
@@ -153,4 +153,91 @@ export async function runDailyCron(env: AppEnv, overrideToday?: string): Promise
     pruneExpiredPendingActions(env.DB),
     pruneOldProcessedUpdates(env.DB, 30),
   ]);
+}
+
+/**
+ * Evening cron (22:00 Asia/Ho_Chi_Minh = 15:00 UTC):
+ * 1. Sends a gentle reminder if no transaction was logged today.
+ * 2. On Sundays, sends a weekly spending summary comparing against the previous week
+ *    plus early budget warnings (>= 80% used).
+ */
+export async function runEveningCron(env: AppEnv, overrideToday?: string): Promise<void> {
+  const tz = await getTimezone(env.DB);
+  const today = overrideToday ?? todayInTimezone(tz);
+  const chatId = (env.TELEGRAM_CHAT_ID || env.TELEGRAM_ALLOWED_USER_ID || '').trim();
+  const tg = env.TELEGRAM_BOT_TOKEN ? new TelegramClient(env.TELEGRAM_BOT_TOKEN) : null;
+
+  if (!tg || !chatId) {
+    return;
+  }
+
+  // 1. Daily 22:00 reminder only if nothing was recorded today
+  const todayTxs = await listTransactions(env.DB, {
+    fromDate: today,
+    toDate: today,
+    limit: 1,
+  });
+
+  if (todayTxs.length === 0) {
+    await tg.sendMessage(
+      chatId,
+      `<b>Nhắc ghi sổ cuối ngày (${today}):</b>\nHôm nay chưa có giao dịch nào được ghi nhận. Nếu có phát sinh thu/chi, bạn có thể nhắn nhanh, gửi ảnh hóa đơn hoặc tin nhắn thoại nhé.`,
+    );
+  }
+
+  // 2. Sunday weekly digest + early budget alerts (>= 80%)
+  const dayOfWeek = new Date(`${today}T00:00:00Z`).getUTCDay();
+  if (dayOfWeek === 0) {
+    const weekStart = shiftDays(today, -6);
+    const prevWeekStart = shiftDays(today, -13);
+    const prevWeekEnd = shiftDays(today, -7);
+    const currentMonth = today.slice(0, 7);
+
+    const [thisWeek, prevWeek, budgets] = await Promise.all([
+      getPeriodSummary(env.DB, { fromDate: weekStart, toDate: today }),
+      getPeriodSummary(env.DB, { fromDate: prevWeekStart, toDate: prevWeekEnd }),
+      listBudgetsWithUsage(env.DB, currentMonth),
+    ]);
+
+    const diff = thisWeek.totalExpense - prevWeek.totalExpense;
+    const diffText =
+      prevWeek.totalExpense === 0
+        ? 'chưa có dữ liệu tuần trước'
+        : diff === 0
+          ? 'bằng đúng tuần trước'
+          : diff > 0
+            ? `tăng ${formatVnd(diff)} so với tuần trước`
+            : `giảm ${formatVnd(Math.abs(diff))} so với tuần trước`;
+
+    const lines: string[] = [
+      `<b>Tổng kết tuần (${weekStart} → ${today})</b>`,
+      '',
+      `• Thu nhập: <code>+${formatVnd(thisWeek.totalIncome)}</code>`,
+      `• Chi tiêu: <code>-${formatVnd(thisWeek.totalExpense)}</code> (${diffText})`,
+      `• Chênh lệch: <code>${thisWeek.net >= 0 ? '+' : ''}${formatVnd(thisWeek.net)}</code>`,
+      `• Số giao dịch: <b>${thisWeek.count}</b>`,
+    ];
+
+    const topExpenses = thisWeek.byCategory
+      .filter((c) => c.type === 'EXPENSE')
+      .slice(0, 5);
+    if (topExpenses.length > 0) {
+      lines.push('', '<b>Chi tiêu nhiều nhất tuần này:</b>');
+      for (const item of topExpenses) {
+        lines.push(`• ${escapeHtml(item.categoryName)}: <code>${formatVnd(item.total)}</code>`);
+      }
+    }
+
+    const earlyWarnings = budgets.filter((b) => b.percentUsed >= 80);
+    if (earlyWarnings.length > 0) {
+      lines.push('', `<b>Cảnh báo ngân sách tháng ${currentMonth} (≥ 80%):</b>`);
+      for (const b of earlyWarnings) {
+        lines.push(
+          `• <b>${escapeHtml(b.categoryName)}</b>: ${b.percentUsed}% (${formatVnd(b.spent)}/${formatVnd(b.amount)})`,
+        );
+      }
+    }
+
+    await tg.sendMessage(chatId, lines.join('\n'));
+  }
 }

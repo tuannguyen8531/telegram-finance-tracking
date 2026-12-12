@@ -7,6 +7,7 @@ import {
   listCategories,
   updateCategory,
 } from '../src/db/categories';
+import { createDebt, deleteDebt, listDebts, settleDebt } from '../src/db/debts';
 import {
   createQuickTemplate,
   deleteQuickTemplate,
@@ -592,5 +593,39 @@ describe('Finance Business Rules (docs/plan.md)', () => {
 
     await deleteQuickTemplate(db, tpl.id);
     expect(await listQuickTemplates(db)).toHaveLength(0);
+  });
+
+  it('tracks lent/borrowed debts and settles into a real transaction updating wallet balance', async () => {
+    const wallet = await createWallet(db, {
+      name: 'VCB',
+      type: 'BANK',
+      openingBalance: 1_000_000,
+      openedOn: '2026-01-01',
+    });
+
+    const lent = await createDebt(db, {
+      direction: 'cho vay',
+      person: 'Minh',
+      amount: 500_000,
+      walletId: wallet.id,
+      note: 'Ứng tiền ăn nhóm',
+      dueDate: '2026-12-20',
+    });
+    expect(lent.direction).toBe('LENT');
+    expect(await listDebts(db)).toHaveLength(1);
+
+    const { debt: settled, transaction } = await settleDebt(db, lent.id, TODAY);
+    expect(settled.status).toBe('SETTLED');
+    expect(transaction.type).toBe('INCOME');
+    expect(transaction.amount).toBe(500_000);
+    expect(await calculateTotalAssets(db)).toBe(1_500_000);
+    expect(await listDebts(db, false)).toHaveLength(0);
+    expect(await listDebts(db, true)).toHaveLength(1);
+
+    // Settling again throws CONFLICT
+    await expect(settleDebt(db, lent.id, TODAY)).rejects.toThrow();
+
+    await deleteDebt(db, lent.id);
+    expect(await listDebts(db, true)).toHaveLength(0);
   });
 });

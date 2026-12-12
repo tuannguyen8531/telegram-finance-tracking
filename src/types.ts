@@ -116,6 +116,28 @@ export interface QuickTemplateDetail extends QuickTemplate {
   categoryName: string;
 }
 
+export type DebtDirection = 'LENT' | 'BORROWED';
+export type DebtStatus = 'OPEN' | 'SETTLED';
+
+export interface Debt {
+  id: string;
+  direction: DebtDirection;
+  person: string;
+  amount: number;
+  walletId: string;
+  note: string;
+  dueDate: string;
+  status: DebtStatus;
+  settledAt: string;
+  settledTxId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DebtDetail extends Debt {
+  walletName: string;
+}
+
 export interface ParsedTransactionDraft {
   type: TransactionType;
   amount: number;

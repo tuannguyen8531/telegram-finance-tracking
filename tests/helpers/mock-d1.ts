@@ -164,6 +164,7 @@ export function createTestDb(): MockD1Database {
     '0003_idempotency.sql',
     '0004_recurring_rules.sql',
     '0005_quick_templates.sql',
+    '0006_debts.sql',
   ];
   for (const file of migrationFiles) {
     const sql = readFileSync(resolve(process.cwd(), 'migrations', file), 'utf8');
