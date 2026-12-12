@@ -9,11 +9,11 @@ import { listBudgetsWithUsage } from '../db/budgets';
 import { listCategories } from '../db/categories';
 import { settleDebt } from '../db/debts';
 import {
-  consumePendingAction,
   createPendingAction,
   deletePendingAction,
   findPendingActionByMessageId,
   getPendingAction,
+  pendingConfirmation,
   pruneExpiredPendingActions,
   tryMarkUpdateProcessed,
   updatePendingAction,
@@ -228,6 +228,13 @@ export async function handleTelegramUpdate(
     return;
   }
 
+  const sender = update.callback_query?.from ?? update.message?.from;
+  const chat = (update.callback_query ? update.callback_query.message : update.message)?.chat;
+  const allowedChatId = env.TELEGRAM_CHAT_ID?.trim() || allowedUserId;
+  if (!sender || !chat || String(sender.id) !== allowedUserId || String(chat.id) !== allowedChatId) {
+    return;
+  }
+
   // Deduplicate repeated Telegram webhook deliveries across Workers isolates
   const isNewUpdate = await tryMarkUpdateProcessed(env.DB, update.update_id);
   if (!isNewUpdate) {
@@ -239,11 +246,6 @@ export async function handleTelegramUpdate(
   // 1. Handle inline button callbacks (Confirm / Cancel)
   if (update.callback_query) {
     const cb = update.callback_query;
-    if (String(cb.from.id) !== allowedUserId) {
-      await tg.answerCallbackQuery(cb.id, 'Bạn không có quyền sử dụng bot này.');
-      return;
-    }
-
     const chatId = cb.message ? String(cb.message.chat.id) : '';
     const messageId = cb.message?.message_id;
     const data = cb.data ?? '';
@@ -478,7 +480,7 @@ export async function handleTelegramUpdate(
     }
 
     if (action === 'confirm') {
-      const pending = await consumePendingAction<
+      const pending = await getPendingAction<
         PendingBatchTransactions | ParsedTransactionDraft
       >(env.DB, token, chatId);
 
@@ -495,10 +497,10 @@ export async function handleTelegramUpdate(
       const drafts: ParsedTransactionDraft[] =
         'drafts' in pending.payload ? pending.payload.drafts : [pending.payload];
 
+      let committed = false;
       try {
         const tz = await getTimezone(env.DB);
         const today = todayInTimezone(tz);
-
         const saved = await createTransactionsBatch(
           env.DB,
           drafts.map((d) => ({
@@ -512,7 +514,9 @@ export async function handleTelegramUpdate(
             note: d.note,
           })),
           today,
+          pendingConfirmation(env.DB, token, chatId, pending.payload),
         );
+        committed = true;
 
         const wallets = await listWalletsWithBalances(env.DB);
         const touchedWalletIds = new Set<string>();
@@ -590,6 +594,10 @@ export async function handleTelegramUpdate(
         await tg.answerCallbackQuery(cb.id, `Đã lưu ${saved.length} giao dịch!`);
         await tg.editMessageText(chatId, messageId, fullMessage);
       } catch (err) {
+        if (committed) {
+          console.error(JSON.stringify({ event: 'confirmation_response_failed' }));
+          return;
+        }
         if (err instanceof AppError && err.code === 'DUPLICATE_REQUEST') {
           await tg.answerCallbackQuery(cb.id, 'Giao dịch đã được ghi trước đó.');
           await tg.editMessageText(
@@ -599,9 +607,9 @@ export async function handleTelegramUpdate(
           );
           return;
         }
-        const msg = err instanceof AppError ? err.message : 'Không thể lưu giao dịch.';
-        await tg.answerCallbackQuery(cb.id, 'Lưu thất bại.');
-        await tg.editMessageText(chatId, messageId, `<b>Lỗi lưu giao dịch:</b> ${escapeHtml(msg)}`);
+        // Keep the preview and buttons intact for a fresh callback after a storage failure.
+        const msg = err instanceof AppError ? err.message : 'Không thể lưu. Vui lòng thử lại.';
+        await tg.answerCallbackQuery(cb.id, msg);
       }
       return;
     }
@@ -631,13 +639,7 @@ export async function handleTelegramUpdate(
     return;
   }
 
-  const senderId = message.from ? String(message.from.id) : '';
   const chatId = String(message.chat.id);
-
-  if (senderId !== allowedUserId) {
-    await tg.sendMessage(chatId, 'Bot này là sổ chi tiêu cá nhân, không phục vụ tài khoản khác.');
-    return;
-  }
 
   // 2a-voice. Handle Telegram voice note / audio message via Workers AI Whisper
   if (hasVoice && voiceMedia) {

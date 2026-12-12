@@ -1,0 +1,48 @@
+import { expect, it } from 'vitest';
+import { getPlatformProxy, unstable_splitSqlQuery } from 'wrangler';
+import { createTransactionsBatch } from '../src/db/transactions';
+import { createPendingAction, getPendingAction, pendingConfirmation, updatePendingAction } from '../src/db/pending';
+import { createWallet } from '../src/db/wallets';
+import { listCategories } from '../src/db/categories';
+import { migrationScripts } from './helpers/mock-d1';
+
+it('local D1 migrates, rolls back a failed batch and imports 100 rows once', async () => {
+  const proxy = await getPlatformProxy<{ DB: D1Database }>({
+    configPath: 'tests/wrangler.jsonc', persist: false,
+  });
+  try {
+    const db = proxy.env.DB;
+    for (const script of migrationScripts()) {
+      await db.batch(unstable_splitSqlQuery(script).map(sql => db.prepare(sql)));
+    }
+    const date = '2026-01-01';
+    const wallet = await createWallet(db, {
+      name: 'Test', type: 'CASH', openingBalance: 0, openedOn: date,
+    });
+    const category = (await listCategories(db, { type: 'EXPENSE' }))[0]!;
+    const inputs = Array.from({ length: 100 }, (_, i) => ({
+      date, type: 'EXPENSE' as const, id: 'test-' + i, amount: 10,
+      walletId: wallet.id, categoryId: category.id, note: 'Ăn uống',
+    }));
+    const count = () => db.prepare('SELECT COUNT(*) AS n FROM transactions').first('n');
+    await expect(createTransactionsBatch(db, inputs, date, {
+      existsSql: 'SELECT 1', bindings: [],
+      write: db.prepare("UPDATE transactions SET amount = -1 WHERE id = 'test-0'"),
+    })).rejects.toThrow();
+    expect(await count()).toBe(0);
+    const token = await createPendingAction(db, '42', 'CREATE_TRANSACTION', inputs);
+    const stale = pendingConfirmation(db, token, '42', inputs);
+    const edited = inputs.map(item => ({ ...item, amount: 20 }));
+    await updatePendingAction(db, token, '42', edited);
+    await expect(createTransactionsBatch(db, inputs, date, stale)).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(await count()).toBe(0);
+    expect((await getPendingAction(db, token, '42'))?.payload).toEqual(edited);
+    await createTransactionsBatch(db, edited, date, pendingConfirmation(db, token, '42', edited));
+    expect(await getPendingAction(db, token, '42')).toBeNull();
+    expect(await db.prepare('SELECT SUM(amount) AS total FROM transactions').first('total')).toBe(2000);
+    await expect(createTransactionsBatch(db, inputs, date)).rejects.toMatchObject({ code: 'DUPLICATE_REQUEST' });
+    expect(await count()).toBe(100);
+  } finally {
+    await proxy.dispose();
+  }
+}, 20000);

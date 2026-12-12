@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 
@@ -158,17 +158,12 @@ export class MockD1Database implements D1Database {
 
 export function createTestDb(): MockD1Database {
   const db = new MockD1Database();
-  const migrationFiles = [
-    '0001_initial_schema.sql',
-    '0002_seed_defaults.sql',
-    '0003_idempotency.sql',
-    '0004_recurring_rules.sql',
-    '0005_quick_templates.sql',
-    '0006_debts.sql',
-  ];
-  for (const file of migrationFiles) {
-    const sql = readFileSync(resolve(process.cwd(), 'migrations', file), 'utf8');
-    db.sqlite.exec(sql);
-  }
+  for (const sql of migrationScripts()) db.sqlite.exec(sql);
   return db;
+}
+
+export function migrationScripts(): string[] {
+  const dir = resolve(process.cwd(), 'migrations');
+  return readdirSync(dir).filter(name => name.endsWith('.sql')).sort()
+    .map(name => readFileSync(resolve(dir, name), 'utf8'));
 }

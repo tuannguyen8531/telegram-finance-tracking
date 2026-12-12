@@ -189,6 +189,12 @@ export async function createTransactionsBatch(
   db: D1Database,
   inputs: CreateTransactionInput[],
   today?: string,
+  // Only static SQL from callers. Both statements run under the same D1 batch lock.
+  transition?: {
+    existsSql: string;
+    bindings: string[];
+    write: D1PreparedStatement;
+  },
 ): Promise<Transaction[]> {
   if (inputs.length === 0) {
     throw new AppError('VALIDATION_ERROR', 'Danh sách giao dịch không được trống.');
@@ -234,30 +240,22 @@ export async function createTransactionsBatch(
   }
 
   const now = nowIso();
-  const insertSql = `
+  // One insert for the whole draft (up to 100 rows), including the state check.
+  const insert = db.prepare(`
     INSERT INTO transactions
-      (id, date, type, amount, wallet_id, to_wallet_id, category_id, note, created_at, updated_at, deleted_at, revision)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 1)
-  `;
+      (id, date, type, amount, wallet_id, to_wallet_id, category_id, note, created_at, updated_at)
+    SELECT json_extract(value, '$.id'), json_extract(value, '$.date'),
+           json_extract(value, '$.type'), json_extract(value, '$.amount'),
+           json_extract(value, '$.walletId'), json_extract(value, '$.toWalletId'),
+           json_extract(value, '$.categoryId'), json_extract(value, '$.note'), ?, ?
+    FROM json_each(?)
+    ${transition ? `WHERE EXISTS (${transition.existsSql})` : ''}
+  `).bind(now, now, JSON.stringify(validated), ...(transition?.bindings ?? []));
 
-  const statements = validated.map((item) =>
-    db
-      .prepare(insertSql)
-      .bind(
-        item.id,
-        item.date,
-        item.type,
-        item.amount,
-        item.walletId,
-        item.toWalletId,
-        item.categoryId,
-        item.note,
-        now,
-        now,
-      ),
-  );
-
-  await db.batch(statements);
+  const [result] = await db.batch(transition ? [insert, transition.write] : [insert]);
+  if (!result?.meta.changes) {
+    throw new AppError('CONFLICT', 'Yêu cầu đã thay đổi hoặc đã được xử lý.');
+  }
 
   return validated.map((item) => ({
     id: item.id,

@@ -281,6 +281,10 @@ export async function processDueRecurringRules(
     }
 
     const txDate = `${currentMonth}-${String(dueDay).padStart(2, '0')}`;
+    const due = 'id = ? AND is_active = 1 AND (last_run_month IS NULL OR last_run_month < ?)';
+    const markProcessed = () => db
+      .prepare(`UPDATE recurring_rules SET last_run_month = ?, updated_at = ? WHERE ${due}`)
+      .bind(currentMonth, nowIso(), rule.id, currentMonth);
     const deterministicTxId = `rec-${rule.id.slice(0, 12)}-${currentMonth}`;
 
     try {
@@ -299,22 +303,19 @@ export async function processDueRecurringRules(
           },
         ],
         today,
+        {
+          existsSql: `SELECT 1 FROM recurring_rules WHERE ${due}`,
+          bindings: [rule.id, currentMonth],
+          write: markProcessed(),
+        },
       );
-
-      await db
-        .prepare('UPDATE recurring_rules SET last_run_month = ?, updated_at = ? WHERE id = ?')
-        .bind(currentMonth, nowIso(), rule.id)
-        .run();
 
       if (saved[0]) {
         created.push({ rule, transaction: saved[0] });
       }
     } catch (err) {
       if (err instanceof AppError && err.code === 'DUPLICATE_REQUEST') {
-        await db
-          .prepare('UPDATE recurring_rules SET last_run_month = ?, updated_at = ? WHERE id = ?')
-          .bind(currentMonth, nowIso(), rule.id)
-          .run();
+        await markProcessed().run();
         continue;
       }
       skipped.push({
