@@ -5,6 +5,7 @@ import {
   fallbackParseTransaction,
   fallbackParseTransactions,
   parseTransactionImage,
+  parseTransactionMessages,
   transcribeVietnameseAudio,
 } from '../src/ai/parser';
 import { buildPreviewKeyboard, pickBestPhotoFileId } from '../src/telegram/webhook';
@@ -380,4 +381,87 @@ describe('transcribeVietnameseAudio', () => {
     expect(run).toHaveBeenCalledTimes(1);
     expect(transcript).toBe('vừa đổ xăng 70k tiền mặt');
   });
+});
+
+describe('AI-first Vietnamese entry', () => {
+  const today = '2026-12-12';
+  const parse = (text: string, run: ReturnType<typeof vi.fn>) =>
+    parseTransactionMessages({ run } as unknown as Ai, text, WALLETS, CATEGORIES, today);
+
+  it.each([
+    ['Thứ ba tuần trước mua đồ 40k', today, '2026-12-01', 40000],
+    ['Thứ 3 tuần này mua đồ 40k', today, '2026-12-08', 40000],
+    ['Chủ nhật tuần trước lương 40M', '2026-01-01', '2025-12-28', 40000000],
+    ['Ngày 15 tháng trước mua đồ 40 m', '2026-01-01', '2025-12-15', 40000000],
+    ['Đầu tháng trước mua đồ 1m5', today, '2026-11-01', 1500000],
+    ['Cuối tháng trước mua đồ 1,5m', '2024-03-01', '2024-02-29', 1500000],
+    ['Ba ngày trước lương 40 củ', today, '2026-12-09', 40000000],
+    ['3 ngày trước mua đồ 2 triệu rưỡi', today, '2026-12-09', 2500000],
+    ['Hôm kia mua đồ 500 nghìn', today, '2026-12-10', 500000],
+    ['Mua dây điện 40m hết 500k.', today, today, 500000],
+    ['Mua 40m dây điện 500 ngàn', today, today, 500000],
+  ] as const)('fallback understands %s', (text, now, date, amount) => {
+    expect(fallbackParseTransaction(text, WALLETS, CATEGORIES, now)).toMatchObject({ date, amount });
+  });
+
+  it('calls AI first while correcting weekday arithmetic and metre/price confusion', async () => {
+    const run = vi.fn().mockResolvedValue({ response: JSON.stringify([
+      { type: 'EXPENSE', amount: 40000000, date: today, note: 'Dây' },
+    ]) });
+    expect(await parse('Thứ ba tuần trước mua dây điện 40m hết 500k', run))
+      .toMatchObject([{ amount: 500000, date: '2026-12-01', source: 'ai', note: 'Dây' }]);
+    expect(run).toHaveBeenCalledOnce();
+    expect(await parse('lương 40m', run)).toMatchObject([{ amount: 40000000, source: 'ai' }]);
+  });
+
+  it.each(['hôm trước phở 40k', 'ngày 31 tháng trước phở 40k', 'Chủ nhật tuần này phở 40k',
+    'mua dây điện 40m', 'mua đồ 2tr giảm 100k', 'phở 45k, cà phê, xăng 100k',
+  ])('does not guess or drop items on fallback for %s', text => {
+    expect(fallbackParseTransactions(text, WALLETS, CATEGORIES, today)).toEqual([]);
+  });
+
+  it('rejects partial AI output, invalid amounts and malformed JSON', async () => {
+    const run = vi.fn().mockResolvedValueOnce({ response: '[{"amount":45000},{"amount":100000}]' })
+      .mockResolvedValueOnce({ response: '[{"amount":-5}]' }).mockResolvedValue({ response: 'bad' });
+    expect(await parse('phở 45k, cà phê, xăng 100k', run)).toEqual([]);
+    expect(await parse('phở', run)).toEqual([]);
+    expect(await parse('phở 45k, cà phê 25k', run)).toMatchObject([{ amount: 45000 }, { amount: 25000 }]);
+  });
+
+  it('continues to preview all items during 20 consecutive AI failures', async () => {
+    const run = vi.fn().mockRejectedValue(new Error('quota'));
+    for (let i = 0; i < 20; i++) {
+      expect(await parse('phở 45k, cà phê 25k', run)).toMatchObject([
+        { amount: 45000, source: 'fallback' }, { amount: 25000, source: 'fallback' },
+      ]);
+    }
+    expect(run).toHaveBeenCalledTimes(20);
+  });
+});
+
+it('asks about missing money even when AI invents a price and preserves a split bill', async () => {
+  const run = vi.fn()
+    .mockResolvedValueOnce({ response: '[{"amount":45000},{"amount":25000},{"amount":100000}]' })
+    .mockResolvedValueOnce({ response: '[{"amount":500000}]' });
+  const ai = { run } as unknown as Ai;
+  expect(await parseTransactionMessages(ai, 'phở 45k, cà phê, xăng 100k', WALLETS, CATEGORIES, '2026-12-12')).toEqual([]);
+  expect(await parseTransactionMessages(ai, 'hôm qua, ăn 1m chia đôi', WALLETS, CATEGORIES, '2026-12-12'))
+    .toMatchObject([{ amount: 500000, date: '2026-12-11', source: 'ai' }]);
+});
+
+it('does not change the amount when a fallback edit only moves a date', async () => {
+  const today = '2026-12-12';
+  const draft = fallbackParseTransaction('phở 45k', WALLETS, CATEGORIES, today)!;
+  const ai = { run: vi.fn().mockRejectedValue(new Error('timeout')) } as unknown as Ai;
+  expect(await applyDraftEdit(ai, [draft], 'đổi thành thứ 3 tuần trước', WALLETS, CATEGORIES, today))
+    .toMatchObject([{ date: '2026-12-01', amount: 45000 }]);
+});
+
+it('does not preview metres as a second purchase or guess an unsolved split bill', async () => {
+  const run = vi.fn().mockResolvedValueOnce({ response: '[{"amount":40000000},{"amount":500000}]' })
+    .mockRejectedValueOnce(new Error('timeout'));
+  const ai = { run } as unknown as Ai;
+  expect(await parseTransactionMessages(ai, 'Mua dây điện 40m hết 500k', WALLETS, CATEGORIES, '2026-12-12'))
+    .toMatchObject([{ amount: 500000 }]);
+  expect(await parseTransactionMessages(ai, 'Ăn 300k chia đôi', WALLETS, CATEGORIES, '2026-12-12')).toEqual([]);
 });

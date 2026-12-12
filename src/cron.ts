@@ -81,7 +81,16 @@ export async function runDailyCron(env: AppEnv, overrideToday?: string): Promise
       }
     }
 
-    await tg.sendMessage(chatId, lines.join('\n'));
+    // Keep complete HTML lines together for long lists of due rules.
+    let page = '';
+    for (const line of lines) {
+      if (page && page.length + line.length + 1 > 3900) {
+        await tg.sendMessage(chatId, page);
+        page = '';
+      }
+      page = page ? page + '\n' + line : line;
+    }
+    if (page) await tg.sendMessage(chatId, page);
   }
 
   // 2. Auto monthly summary + CSV backup on days 1..3 for the previous month (once per month)

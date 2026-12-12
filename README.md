@@ -6,12 +6,15 @@
 
 - [Kế hoạch & đặc tả nghiệp vụ](docs/plan.md)
 - [Thiết kế cơ sở dữ liệu D1](docs/database.md)
+- [Phase 2.5 — Kiểm thử, phục hồi và ghi sổ tiếng Việt](docs/phase-2.5.md)
+- [Sao lưu D1 thủ công và kiểm tra bản phục hồi](docs/backup-restore.md)
 
 ## Tính năng hiện có (Phase 1)
 
 - **Cơ sở dữ liệu D1 chuẩn 5 bảng:** `wallets`, `categories` (seed sẵn 13 danh mục thu/chi), `transactions` (soft delete, khôi phục, optimistic locking qua `revision`, idempotency), `budgets` (unique active theo tháng/danh mục, 3 trạng thái `WITHIN` / `REACHED` / `EXCEEDED`), `settings`.
 - **Nhập 1 hoặc nhiều giao dịch bằng tiếng Việt tự nhiên (Workers AI):**
-  - Sử dụng mô hình `@cf/google/gemma-4-26b-a4b-it` (`enable_thinking: false`) kèm bộ phân tích dự phòng (`fallbackParseTransactions`) hỗ trợ cả viết tắt (`45k`, `1.5tr`, `1tr5`) và dấu câu cuối dòng (`"Mua truyện 60k."`).
+  - Sử dụng mô hình `@cf/google/gemma-4-26b-a4b-it` (`enable_thinking: false`) kèm bộ phân tích dự phòng (`fallbackParseTransactions`) hỗ trợ cả viết tắt (`45k`, `1.5tr`, `1tr5`, `40m`, `1m5`, `40 củ`) và dấu câu cuối dòng (`"Mua truyện 60k."`).
+  - Bot gọi AI trước, đối chiếu ngày tương đối như “thứ ba tuần trước” theo tuần bắt đầu từ thứ Hai. Với “mua dây điện 40m hết 500k”, khoản chi là 500.000đ. Hãy kiểm tra ngày và số tiền trước khi bấm lưu.
   - Hỗ trợ nhắn một hoặc nhiều khoản cùng lúc (ví dụ `"sáng ăn phở 45k, trưa cơm 50k, chiều đổ xăng 60k"`) -> hiện xem trước kèm nút **Lưu giao dịch / Lưu tất cả / Hủy** và cảnh báo ngay nếu chạm/vượt ngân sách tháng.
 - **Đọc ảnh hóa đơn / biên lai chuyển khoản (OCR — Workers AI Vision):**
   - Gửi trực tiếp ảnh chụp hóa đơn hoặc ảnh chụp màn hình chuyển khoản ngân hàng/ví điện tử vào Bot (có thể kèm chú thích như tên ví/ghi chú) -> `@cf/google/gemma-4-26b-a4b-it` tự trích xuất số tiền, ngày, danh mục và hiện nút **Lưu giao dịch / Hủy** như luồng nhắn chữ.

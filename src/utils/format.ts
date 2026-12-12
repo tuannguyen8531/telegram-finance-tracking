@@ -24,8 +24,14 @@ export function parseVietnameseAmount(raw: string): number | null {
   const sign = cleaned.startsWith('-') ? -1 : 1;
   const body = cleaned.replace(/^[+-]/, '').replace(/(vnd|đ|d)$/, '');
 
+  const half = body.match(/^(\d+)(?:triệu|trieu|củ|cu)(?:rưỡi|ruoi)$/);
+  if (half) {
+    const value = Number(half[1]) * 1_000_000 + 500_000;
+    return Number.isSafeInteger(value) ? sign * value : null;
+  }
+
   // Pattern: 1tr5 or 2m5 -> 1_500_000 / 2_500_000
-  const splitMillion = body.match(/^(\d+)(?:tr|triệu|trieu|m)(\d+)$/);
+  const splitMillion = body.match(/^(\d+)(?:tr|triệu|trieu|m|củ|cu)(\d+)$/);
   if (splitMillion) {
     const whole = Number(splitMillion[1]);
     const fracDigits = splitMillion[2] ?? '0';
@@ -35,7 +41,7 @@ export function parseVietnameseAmount(raw: string): number | null {
   }
 
   // Pattern: 1.5tr, 1,5m, 2tr
-  const million = body.match(/^(\d+(?:[.,]\d+)?)(?:tr|triệu|trieu|m)$/);
+  const million = body.match(/^(\d+(?:[.,]\d+)?)(?:tr|triệu|trieu|m|củ|cu)$/);
   if (million && million[1]) {
     const num = Number(million[1].replace(',', '.'));
     const val = Math.round(num * 1_000_000);

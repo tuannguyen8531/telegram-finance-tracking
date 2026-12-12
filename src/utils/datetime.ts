@@ -4,13 +4,18 @@ export function nowIso(): string {
   return new Date().toISOString();
 }
 
+let cachedFormatter: { zone: string; formatter: Intl.DateTimeFormat } | undefined;
+
 export function todayInTimezone(timeZone: string = DEFAULT_TIMEZONE, now: Date = new Date()): string {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(now);
+  if (cachedFormatter?.zone !== timeZone) {
+    cachedFormatter = {
+      zone: timeZone,
+      formatter: new Intl.DateTimeFormat('en-CA', {
+        timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
+      }),
+    };
+  }
+  return cachedFormatter.formatter.format(now);
 }
 
 export function currentMonthInTimezone(timeZone: string = DEFAULT_TIMEZONE, now: Date = new Date()): string {

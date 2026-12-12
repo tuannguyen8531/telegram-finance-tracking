@@ -5,15 +5,16 @@ import {
   parseTransactionMessages,
   transcribeVietnameseAudio,
 } from '../ai/parser';
-import { listBudgetsWithUsage } from '../db/budgets';
+import { splitClauses, transactionDate, moneyInClause } from '../ai/vietnamese';
+import { listBudgetsForMonths } from '../db/budgets';
 import { listCategories } from '../db/categories';
 import { settleDebt } from '../db/debts';
 import {
-  consumePendingAction,
   createPendingAction,
   deletePendingAction,
   findPendingActionByMessageId,
   getPendingAction,
+  pendingConfirmation,
   pruneExpiredPendingActions,
   tryMarkUpdateProcessed,
   updatePendingAction,
@@ -213,6 +214,21 @@ function chunkButtons(buttons: InlineKeyboardButton[], perRow = 2): InlineKeyboa
   return rows;
 }
 
+export class UpdateRegistrationError extends Error {}
+
+function clarification(text: string, today: string): string {
+  for (const clause of splitClauses(text)) {
+    if (transactionDate(clause, today) === null) {
+      return 'Chưa xác định được ngày hợp lệ. Vui lòng gửi lại với ngày cụ thể (DD/MM/YYYY), không sau hôm nay.';
+    }
+    const { price, ambiguous } = moneyInClause(clause);
+    if (!price || ambiguous) {
+      return `Chưa rõ số tiền cho “${escapeHtml(clause.slice(0, 100))}”. Chưa lưu khoản nào. Vui lòng gửi lại đầy đủ, ví dụ: <code>phở 45k, cà phê 25k</code>.`;
+    }
+  }
+  return 'Chưa thể xác nhận đủ các khoản. Vui lòng tách thành từng tin nhắn, ví dụ: <code>ăn phở 45k</code>.';
+}
+
 export async function handleTelegramUpdate(
   env: AppEnv,
   ctx: Pick<ExecutionContext, 'waitUntil'>,
@@ -228,22 +244,43 @@ export async function handleTelegramUpdate(
     return;
   }
 
+  const sender = update.callback_query?.from ?? update.message?.from;
+  const chat = (update.callback_query ? update.callback_query.message : update.message)?.chat;
+  const allowedChatId = env.TELEGRAM_CHAT_ID?.trim() || allowedUserId;
+  if (!sender || !chat || String(sender.id) !== allowedUserId || String(chat.id) !== allowedChatId) {
+    return;
+  }
+
   // Deduplicate repeated Telegram webhook deliveries across Workers isolates
-  const isNewUpdate = await tryMarkUpdateProcessed(env.DB, update.update_id);
+  if (!Number.isSafeInteger(update.update_id)) return;
+  const isNewUpdate = await tryMarkUpdateProcessed(env.DB, update.update_id).catch(() => {
+    throw new UpdateRegistrationError();
+  });
   if (!isNewUpdate) {
     return;
   }
 
   const tg = new TelegramClient(env.TELEGRAM_BOT_TOKEN);
 
+  try {
+    await processRegisteredUpdate(env, ctx, update, tg);
+  } catch {
+    // The update is already claimed. Replaying commands could repeat a committed write.
+    console.error(JSON.stringify({ event: 'registered_update_failed' }));
+    await tg.sendMessage(allowedChatId,
+      'Không thể hoàn tất yêu cầu. Vui lòng kiểm tra sổ trước khi thử lại để tránh ghi trùng.');
+  }
+}
+
+async function processRegisteredUpdate(
+  env: AppEnv,
+  ctx: Pick<ExecutionContext, 'waitUntil'>,
+  update: TelegramUpdate,
+  tg: TelegramClient,
+): Promise<void> {
   // 1. Handle inline button callbacks (Confirm / Cancel)
   if (update.callback_query) {
     const cb = update.callback_query;
-    if (String(cb.from.id) !== allowedUserId) {
-      await tg.answerCallbackQuery(cb.id, 'Bạn không có quyền sử dụng bot này.');
-      return;
-    }
-
     const chatId = cb.message ? String(cb.message.chat.id) : '';
     const messageId = cb.message?.message_id;
     const data = cb.data ?? '';
@@ -478,7 +515,7 @@ export async function handleTelegramUpdate(
     }
 
     if (action === 'confirm') {
-      const pending = await consumePendingAction<
+      const pending = await getPendingAction<
         PendingBatchTransactions | ParsedTransactionDraft
       >(env.DB, token, chatId);
 
@@ -495,10 +532,10 @@ export async function handleTelegramUpdate(
       const drafts: ParsedTransactionDraft[] =
         'drafts' in pending.payload ? pending.payload.drafts : [pending.payload];
 
+      let committed = false;
       try {
         const tz = await getTimezone(env.DB);
         const today = todayInTimezone(tz);
-
         const saved = await createTransactionsBatch(
           env.DB,
           drafts.map((d) => ({
@@ -512,7 +549,9 @@ export async function handleTelegramUpdate(
             note: d.note,
           })),
           today,
+          pendingConfirmation(env.DB, token, chatId, pending.payload),
         );
+        committed = true;
 
         const wallets = await listWalletsWithBalances(env.DB);
         const touchedWalletIds = new Set<string>();
@@ -540,17 +579,17 @@ export async function handleTelegramUpdate(
         }
 
         const budgetWarnings: string[] = [];
-        for (const [month, categoryIds] of expenseMonths) {
-          const budgets = await listBudgetsWithUsage(env.DB, month);
-          for (const b of budgets) {
-            const relevant = !b.categoryId || categoryIds.has(b.categoryId);
-            if (relevant && (b.status === 'REACHED' || b.status === 'EXCEEDED')) {
-              const label =
-                b.status === 'EXCEEDED' ? 'VƯỢT HẠN MỨC' : 'ĐẠT HẠN MỨC';
-              budgetWarnings.push(
-                `• Cảnh báo ngân sách <b>${escapeHtml(b.categoryName)}</b> (${formatDisplayMonth(month)}): ${label} (${b.percentUsed}% — ${formatVnd(b.spent)}/${formatVnd(b.amount)})`,
-              );
-            }
+        const budgets = await listBudgetsForMonths(env.DB, [...expenseMonths.keys()]);
+        for (const b of budgets) {
+          const month = b.month;
+          const categoryIds = expenseMonths.get(month)!;
+          const relevant = !b.categoryId || categoryIds.has(b.categoryId);
+          if (relevant && (b.status === 'REACHED' || b.status === 'EXCEEDED')) {
+            const label =
+              b.status === 'EXCEEDED' ? 'VƯỢT HẠN MỨC' : 'ĐẠT HẠN MỨC';
+            budgetWarnings.push(
+              `• Cảnh báo ngân sách <b>${escapeHtml(b.categoryName)}</b> (${formatDisplayMonth(month)}): ${label} (${b.percentUsed}% — ${formatVnd(b.spent)}/${formatVnd(b.amount)})`,
+            );
           }
         }
 
@@ -590,6 +629,11 @@ export async function handleTelegramUpdate(
         await tg.answerCallbackQuery(cb.id, `Đã lưu ${saved.length} giao dịch!`);
         await tg.editMessageText(chatId, messageId, fullMessage);
       } catch (err) {
+        if (committed) {
+          console.error(JSON.stringify({ event: 'confirmation_response_failed' }));
+          await tg.sendMessage(chatId, 'Đã ghi sổ. Không tải được chi tiết xác nhận. Bạn có thể kiểm tra bằng /day.');
+          return;
+        }
         if (err instanceof AppError && err.code === 'DUPLICATE_REQUEST') {
           await tg.answerCallbackQuery(cb.id, 'Giao dịch đã được ghi trước đó.');
           await tg.editMessageText(
@@ -599,9 +643,9 @@ export async function handleTelegramUpdate(
           );
           return;
         }
-        const msg = err instanceof AppError ? err.message : 'Không thể lưu giao dịch.';
-        await tg.answerCallbackQuery(cb.id, 'Lưu thất bại.');
-        await tg.editMessageText(chatId, messageId, `<b>Lỗi lưu giao dịch:</b> ${escapeHtml(msg)}`);
+        // Keep the preview and buttons intact for a fresh callback after a storage failure.
+        const msg = err instanceof AppError ? err.message : 'Không thể lưu. Vui lòng thử lại.';
+        await tg.answerCallbackQuery(cb.id, msg);
       }
       return;
     }
@@ -631,13 +675,7 @@ export async function handleTelegramUpdate(
     return;
   }
 
-  const senderId = message.from ? String(message.from.id) : '';
   const chatId = String(message.chat.id);
-
-  if (senderId !== allowedUserId) {
-    await tg.sendMessage(chatId, 'Bot này là sổ chi tiêu cá nhân, không phục vụ tài khoản khác.');
-    return;
-  }
 
   // 2a-voice. Handle Telegram voice note / audio message via Workers AI Whisper
   if (hasVoice && voiceMedia) {
@@ -689,7 +727,7 @@ export async function handleTelegramUpdate(
 
           const transcript = await transcribeVietnameseAudio(env.AI, downloaded.bytes);
           if (!transcript) {
-            await replyVoiceResult('Chưa nghe rõ nội dung trong tin nhắn thoại. Vui lòng nói rõ hơn và thử lại.');
+            await replyVoiceResult('Chưa nghe rõ nội dung trong tin nhắn thoại. Vui lòng thử lại hoặc nhập bằng chữ, ví dụ: phở 45k.');
             return;
           }
 
@@ -702,7 +740,7 @@ export async function handleTelegramUpdate(
           );
           if (drafts.length === 0) {
             await replyVoiceResult(
-              `<i>Nghe được: "${escapeHtml(transcript)}"</i>\n\nChưa nhận diện được số tiền giao dịch từ nội dung này.`,
+              `<i>Nghe được: "${escapeHtml(transcript)}"</i>\n\n${clarification(transcript, today)}`,
             );
             return;
           }
@@ -1023,7 +1061,7 @@ export async function handleTelegramUpdate(
   if (drafts.length === 0) {
     await tg.sendMessage(
       chatId,
-      'Chưa nhận diện được số tiền giao dịch. Ví dụ: <code>ăn phở 45k</code> hoặc gõ /help để xem lệnh.',
+      clarification(text, today),
     );
     return;
   }
@@ -1035,7 +1073,13 @@ export async function handleTelegramUpdate(
   const token = await createPendingAction(env.DB, chatId, 'CREATE_TRANSACTION', pendingPayload);
   ctx.waitUntil(pruneExpiredPendingActions(env.DB));
 
-  const previewMsgId = await tg.sendMessage(chatId, formatBatchDraftPreview(drafts), {
+  const preview = formatBatchDraftPreview(drafts);
+  if (preview.length > 4000) {
+    await deletePendingAction(env.DB, token, chatId);
+    await tg.sendMessage(chatId, 'Bản xem trước quá dài. Vui lòng chia thành các tin nhắn ngắn hơn.');
+    return;
+  }
+  const previewMsgId = await tg.sendMessage(chatId, preview, {
     inlineKeyboard: buildPreviewKeyboard(token, drafts),
   });
   if (previewMsgId !== null) {

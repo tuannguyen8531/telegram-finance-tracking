@@ -199,11 +199,13 @@ export async function settleDebt(
       ? `Thu hồi khoản cho ${debt.person} vay${debt.note ? ` (${debt.note})` : ''}`
       : `Trả nợ ${debt.person}${debt.note ? ` (${debt.note})` : ''}`;
 
+  const now = nowIso();
+  const txId = `debt-${debt.id.slice(0, 12)}`;
   const [transaction] = await createTransactionsBatch(
     db,
     [
       {
-        id: `debt-${debt.id.slice(0, 12)}`,
+        id: txId,
         date: today,
         type: txType,
         amount: debt.amount,
@@ -213,17 +215,14 @@ export async function settleDebt(
       },
     ],
     today,
+    {
+      existsSql: "SELECT 1 FROM debts WHERE id = ? AND status = 'OPEN'",
+      bindings: [debt.id],
+      write: db.prepare(`UPDATE debts
+        SET status = 'SETTLED', settled_at = ?, settled_tx_id = ?, updated_at = ?
+        WHERE id = ? AND status = 'OPEN'`).bind(now, txId, now, debt.id),
+    },
   );
-
-  const now = nowIso();
-  await db
-    .prepare(
-      `UPDATE debts
-       SET status = 'SETTLED', settled_at = ?, settled_tx_id = ?, updated_at = ?
-       WHERE id = ?`,
-    )
-    .bind(now, transaction!.id, now, debt.id)
-    .run();
 
   return {
     debt: {

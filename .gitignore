@@ -19,3 +19,6 @@ coverage/
 # OS / Editor
 .DS_Store
 Thumbs.db
+
+# Private D1 exports and checksums
+/backups/

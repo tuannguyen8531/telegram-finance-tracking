@@ -117,7 +117,7 @@ export async function answerFinanceQuestion(
     console.warn(
       JSON.stringify({
         event: 'workers_ai_ask_failed',
-        reason: err instanceof Error ? err.message : 'unknown',
+        reason: err instanceof Error ? err.name : 'unknown',
       }),
     );
   }

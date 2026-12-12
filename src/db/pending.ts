@@ -117,35 +117,15 @@ export async function findPendingActionByMessageId<T extends { previewMessageId?
   return null;
 }
 
-export async function consumePendingAction<T>(
-  db: D1Database,
-  id: string,
-  chatId: string,
-): Promise<{ actionType: string; payload: T } | null> {
-  const row = await db
-    .prepare(
-      `SELECT * FROM telegram_pending_actions
-       WHERE id = ? AND chat_id = ?`,
-    )
-    .bind(id, chatId)
-    .first<PendingRow>();
-
-  if (!row) {
-    return null;
-  }
-
-  await db
-    .prepare('DELETE FROM telegram_pending_actions WHERE id = ? AND chat_id = ?')
-    .bind(id, chatId)
-    .run();
-
-  if (row.expires_at < nowIso()) {
-    return null;
-  }
-
+// Use the same snapshot for the guarded insert and delete. A concurrent edit
+// must keep the newer preview available for confirmation.
+export function pendingConfirmation(db: D1Database, id: string, chatId: string, payload: unknown) {
+  const match = 'id = ? AND chat_id = ? AND payload_json = ? AND expires_at >= ?';
+  const bindings = [id, chatId, JSON.stringify(payload), nowIso()];
   return {
-    actionType: row.action_type,
-    payload: JSON.parse(row.payload_json) as T,
+    existsSql: `SELECT 1 FROM telegram_pending_actions WHERE ${match}`,
+    bindings,
+    write: db.prepare(`DELETE FROM telegram_pending_actions WHERE ${match}`).bind(...bindings),
   };
 }
 
