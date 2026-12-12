@@ -62,6 +62,7 @@ function formatHelp(): string {
     '• <code>chuyển 2tr từ VCB sang Tiền mặt</code>',
     '• <code>sáng ăn phở 45k, trưa cơm 50k, chiều đổ xăng 60k</code>',
     '• Hoặc gửi trực tiếp <b>ảnh hóa đơn / biên lai chuyển khoản</b> (có thể kèm chú thích)',
+    '• Khi xem trước có thể bấm <b>Đổi ví / Đổi danh mục</b> hoặc <b>Reply</b> để sửa nhanh',
     '',
     '<b>2. Quản lý ví:</b>',
     '• <code>/wallet &lt;tên&gt; &lt;CASH|BANK|EWALLET|OTHER&gt; [số_dư]</code>',
@@ -87,9 +88,17 @@ function formatHelp(): string {
     '• <code>/export [YYYY-MM]</code> — Xuất tệp CSV (mở đẹp bằng Excel)',
     '• Gửi tệp <code>.csv</code> vào chat để nhập lại giao dịch hàng loạt',
     '',
-    '<b>6. Tự động hóa &amp; Mẫu nhanh:</b>',
-    '• <code>/recurring</code> — Quản lý giao dịch định kỳ hàng tháng',
-    '• <code>/quick</code> — Mẫu giao dịch nhanh (ghi 1 chạm)',
+    '<b>6. Giao dịch định kỳ (/recurring):</b>',
+    '• <code>/recurring</code> — Xem danh sách lịch định kỳ',
+    '• <code>/recurring add &lt;ngày 1-31&gt; | &lt;EXPENSE|INCOME|TRANSFER&gt; | &lt;số_tiền&gt; | &lt;ví&gt; | &lt;danh_mục/ví_đích&gt; | &lt;tên&gt;</code>',
+    '  VD: <code>/recurring add 5 | EXPENSE | 4tr | VCB | Nhà ở | Tiền thuê nhà</code>',
+    '• <code>/recurring pause|resume|delete &lt;mã&gt;</code> | <code>/recurring run</code>',
+    '',
+    '<b>7. Mẫu giao dịch nhanh (/quick):</b>',
+    '• <code>/quick</code> — Mở nút bấm ghi nhanh 1 chạm',
+    '• <code>/quick add &lt;EXPENSE|INCOME|TRANSFER&gt; | &lt;số_tiền&gt; | &lt;ví&gt; | &lt;danh_mục/ví_đích&gt; | &lt;tên&gt;</code>',
+    '  VD: <code>/quick add EXPENSE | 35k | Tiền mặt | Ăn uống | Cà phê sáng</code>',
+    '• <code>/quick delete &lt;mã&gt;</code>',
   ].join('\n');
 }
 
