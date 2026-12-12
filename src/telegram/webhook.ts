@@ -622,7 +622,7 @@ export async function handleTelegramUpdate(
     if (wallets.length === 0) {
       await tg.sendMessage(
         chatId,
-        'Bạn cần tạo ít nhất một ví trước khi nhập CSV.\nVí dụ: <code>/wallet Tiền mặt CASH 500k</code>',
+        'Bạn cần tạo ít nhất một ví trước khi nhập CSV.\nVí dụ: <code>/wallet Tiền mặt | CASH | 500k</code>',
       );
       return;
     }
@@ -715,7 +715,7 @@ export async function handleTelegramUpdate(
     if (wallets.length === 0) {
       await tg.sendMessage(
         chatId,
-        'Bạn cần tạo ít nhất một ví trước khi ghi giao dịch.\nVí dụ: <code>/wallet Tiền mặt CASH 500k</code>',
+        'Bạn cần tạo ít nhất một ví trước khi ghi giao dịch.\nVí dụ: <code>/wallet Tiền mặt | CASH | 500k</code>',
       );
       return;
     }
@@ -810,7 +810,7 @@ export async function handleTelegramUpdate(
   // 2b. Handle incoming text messages
   const text = (message.text ?? '').trim();
   if (text.startsWith('/')) {
-    await handleSlashCommand(env.DB, tg, chatId, text);
+    await handleSlashCommand(env.DB, env.AI, tg, chatId, text);
     return;
   }
 
@@ -823,7 +823,7 @@ export async function handleTelegramUpdate(
   if (wallets.length === 0) {
     await tg.sendMessage(
       chatId,
-      'Bạn cần tạo ít nhất một ví trước khi ghi giao dịch.\nVí dụ: <code>/wallet Tiền mặt CASH 500k</code>',
+      'Bạn cần tạo ít nhất một ví trước khi ghi giao dịch.\nVí dụ: <code>/wallet Tiền mặt | CASH | 500k</code>',
     );
     return;
   }

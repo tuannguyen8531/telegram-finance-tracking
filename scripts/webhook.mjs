@@ -31,6 +31,7 @@ function loadEnvVars() {
 const BOT_COMMANDS = [
   { command: 'balance', description: 'Xem số dư các ví và tổng tài sản' },
   { command: 'today', description: 'Tổng kết thu chi hôm nay' },
+  { command: 'day', description: 'Tổng kết & chi tiết giao dịch 1 ngày (DD/MM hoặc YYYY-MM-DD)' },
   { command: 'month', description: 'Tổng kết thu chi theo tháng (YYYY-MM)' },
   { command: 'year', description: 'Tổng kết thu chi theo năm (YYYY)' },
   { command: 'report', description: 'Báo cáo theo khoảng ngày (YYYY-MM-DD YYYY-MM-DD)' },

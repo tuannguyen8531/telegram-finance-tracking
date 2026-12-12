@@ -1,3 +1,4 @@
+import { parseTransactionMessages } from '../ai/parser';
 import { listBudgetsWithUsage, softDeleteBudget, upsertBudget } from '../db/budgets';
 import {
   archiveCategory,
@@ -33,6 +34,7 @@ import {
   calculateTotalAssets,
   createWallet,
   findWalletByName,
+  listWallets,
   listWalletsWithBalances,
   updateWallet,
 } from '../db/wallets';
@@ -65,23 +67,24 @@ function formatHelp(): string {
     '• Khi xem trước có thể bấm <b>Đổi ví / Đổi danh mục</b> hoặc <b>Reply</b> để sửa nhanh',
     '',
     '<b>2. Quản lý ví:</b>',
-    '• <code>/wallet &lt;tên&gt; &lt;CASH|BANK|EWALLET|OTHER&gt; [số_dư]</code>',
+    '• <code>/wallet &lt;tên&gt; | &lt;CASH|BANK|EWALLET|OTHER&gt; [| &lt;số_dư&gt;]</code>',
     '• <code>/wallets</code> hoặc <code>/balance</code> — Số dư ví &amp; tổng tài sản',
     '• <code>/wallet_edit &lt;tên_cũ&gt; | &lt;tên_mới|-&gt; | &lt;loại|-&gt; | &lt;số_dư|-&gt;</code>',
     '• <code>/wallet_archive &lt;tên_ví&gt;</code> — Lưu trữ ví (số dư phải = 0)',
     '',
     '<b>3. Quản lý danh mục:</b>',
     '• <code>/categories</code> — Xem danh mục thu/chi',
-    '• <code>/cat_add &lt;INCOME|EXPENSE&gt; &lt;tên&gt;</code>',
-    '• <code>/cat_archive &lt;tên&gt; [INCOME|EXPENSE]</code>',
+    '• <code>/cat_add &lt;INCOME|EXPENSE&gt; | &lt;tên&gt;</code>',
+    '• <code>/cat_archive &lt;tên&gt; [| &lt;INCOME|EXPENSE&gt;]</code>',
     '',
     '<b>4. Thống kê &amp; Ngân sách:</b>',
-    '• <code>/today</code> | <code>/month [YYYY-MM]</code> | <code>/year [YYYY]</code>',
-    '• <code>/report &lt;YYYY-MM-DD&gt; &lt;YYYY-MM-DD&gt;</code> — Theo khoảng ngày',
-    '• <code>/budget &lt;số_tiền&gt; [danh_mục] [YYYY-MM]</code>',
-    '• <code>/budgets [YYYY-MM]</code> | <code>/budget_delete [danh_mục] [YYYY-MM]</code>',
+    '• <code>/today</code> | <code>/day [YYYY-MM-DD|DD/MM|hôm qua]</code> — Chi tiết 1 ngày',
+    '• <code>/month [YYYY-MM]</code> | <code>/year [YYYY]</code>',
+    '• <code>/report &lt;YYYY-MM-DD&gt; [| &lt;YYYY-MM-DD&gt;]</code> — Tổng kết theo ngày/khoảng ngày',
+    '• <code>/budget &lt;số_tiền&gt; [| &lt;danh_mục&gt;] [| &lt;YYYY-MM&gt;]</code>',
+    '• <code>/budgets [YYYY-MM]</code> | <code>/budget_delete [&lt;danh_mục&gt;] [| &lt;YYYY-MM&gt;]</code>',
     '',
-    '<b>5. Tra cứu, sửa, xóa &amp; xuất Excel (CSV):</b>',
+    '<b>5. Tra cứu, sửa, xóa &amp; xuất/nhập CSV:</b>',
     '• <code>/recent [số_lượng]</code> | <code>/search &lt;từ_khóa&gt;</code>',
     '• <code>/edit &lt;mã_ngắn&gt; amount=... date=YYYY-MM-DD note=...</code>',
     '• <code>/delete &lt;mã_ngắn&gt;</code> | <code>/restore &lt;mã_ngắn&gt;</code>',
@@ -90,14 +93,14 @@ function formatHelp(): string {
     '',
     '<b>6. Giao dịch định kỳ (/recurring):</b>',
     '• <code>/recurring</code> — Xem danh sách lịch định kỳ',
-    '• <code>/recurring add &lt;ngày 1-31&gt; | &lt;EXPENSE|INCOME|TRANSFER&gt; | &lt;số_tiền&gt; | &lt;ví&gt; | &lt;danh_mục/ví_đích&gt; | &lt;tên&gt;</code>',
-    '  VD: <code>/recurring add 5 | EXPENSE | 4tr | VCB | Nhà ở | Tiền thuê nhà</code>',
+    '• Tự nhiên: <code>/recurring add ngày 5 tiền thuê nhà 4tr VCB</code>',
+    '• Chi tiết: <code>/recurring add &lt;ngày&gt; | &lt;loại&gt; | &lt;số_tiền&gt; | &lt;ví&gt; | &lt;danh_mục/ví_đích&gt; | &lt;tên&gt;</code>',
     '• <code>/recurring pause|resume|delete &lt;mã&gt;</code> | <code>/recurring run</code>',
     '',
     '<b>7. Mẫu giao dịch nhanh (/quick):</b>',
     '• <code>/quick</code> — Mở nút bấm ghi nhanh 1 chạm',
-    '• <code>/quick add &lt;EXPENSE|INCOME|TRANSFER&gt; | &lt;số_tiền&gt; | &lt;ví&gt; | &lt;danh_mục/ví_đích&gt; | &lt;tên&gt;</code>',
-    '  VD: <code>/quick add EXPENSE | 35k | Tiền mặt | Ăn uống | Cà phê sáng</code>',
+    '• Tự nhiên: <code>/quick add cà phê sáng 35k tiền mặt</code>',
+    '• Chi tiết: <code>/quick add &lt;loại&gt; | &lt;số_tiền&gt; | &lt;ví&gt; | &lt;danh_mục/ví_đích&gt; | &lt;tên&gt;</code>',
     '• <code>/quick delete &lt;mã&gt;</code>',
   ].join('\n');
 }
@@ -138,6 +141,7 @@ function parseEditArgs(
 
 export async function handleSlashCommand(
   db: D1Database,
+  ai: Ai,
   tg: TelegramClient,
   chatId: string,
   text: string,
@@ -159,20 +163,17 @@ export async function handleSlashCommand(
       }
 
       case '/wallet': {
-        const tokens = argsText.split(/\s+/).filter(Boolean);
-        const typeIdx = tokens.findIndex((t) =>
-          ['CASH', 'BANK', 'EWALLET', 'OTHER'].includes(t.toUpperCase()),
-        );
-        if (typeIdx <= 0) {
+        const parts = argsText.split('|').map((p) => p.trim());
+        const name = parts[0];
+        const type = parts[1]?.toUpperCase();
+        const balanceToken = parts[2];
+        if (!name || !type || !['CASH', 'BANK', 'EWALLET', 'OTHER'].includes(type)) {
           await tg.sendMessage(
             chatId,
-            'Cú pháp: <code>/wallet &lt;tên ví&gt; &lt;CASH|BANK|EWALLET|OTHER&gt; [số dư ban đầu]</code>\nVí dụ: <code>/wallet Tiền mặt CASH 500k</code>',
+            'Cú pháp: <code>/wallet &lt;tên ví&gt; | &lt;CASH|BANK|EWALLET|OTHER&gt; [| &lt;số dư ban đầu&gt;]</code>\nVí dụ: <code>/wallet Tiền mặt | CASH | 500k</code>',
           );
           return;
         }
-        const name = tokens.slice(0, typeIdx).join(' ');
-        const type = tokens[typeIdx]!.toUpperCase();
-        const balanceToken = tokens[typeIdx + 1];
         let openingBalance = 0;
         if (balanceToken) {
           const parsed = parseVietnameseAmount(balanceToken);
@@ -259,7 +260,7 @@ export async function handleSlashCommand(
         if (activeWallets.length === 0) {
           await tg.sendMessage(
             chatId,
-            'Chưa có ví nào. Hãy tạo ví đầu tiên bằng lệnh:\n<code>/wallet Tiền mặt CASH 0</code>',
+            'Chưa có ví nào. Hãy tạo ví đầu tiên bằng lệnh:\n<code>/wallet Tiền mặt | CASH | 0</code>',
           );
           return;
         }
@@ -296,12 +297,13 @@ export async function handleSlashCommand(
       }
 
       case '/cat_add': {
-        const typeToken = rest[0]?.toUpperCase();
-        const catName = rest.slice(1).join(' ').trim();
+        const parts = argsText.split('|').map((p) => p.trim());
+        const typeToken = parts[0]?.toUpperCase();
+        const catName = parts[1];
         if ((typeToken !== 'INCOME' && typeToken !== 'EXPENSE') || !catName) {
           await tg.sendMessage(
             chatId,
-            'Cú pháp: <code>/cat_add &lt;INCOME|EXPENSE&gt; &lt;tên danh mục&gt;</code>',
+            'Cú pháp: <code>/cat_add &lt;INCOME|EXPENSE&gt; | &lt;tên danh mục&gt;</code>\nVí dụ: <code>/cat_add EXPENSE | Thú cưng</code>',
           );
           return;
         }
@@ -314,21 +316,22 @@ export async function handleSlashCommand(
       }
 
       case '/cat_archive': {
-        if (!argsText) {
+        const parts = argsText.split('|').map((p) => p.trim());
+        const query = parts[0];
+        if (!query) {
           await tg.sendMessage(
             chatId,
-            'Cú pháp: <code>/cat_archive &lt;tên danh mục&gt; [INCOME|EXPENSE]</code>',
+            'Cú pháp: <code>/cat_archive &lt;tên danh mục&gt; [| &lt;INCOME|EXPENSE&gt;]</code>',
           );
           return;
         }
-        const tokens = rest.slice();
         let filterType: CategoryType | undefined;
-        const lastUpper = tokens[tokens.length - 1]?.toUpperCase();
-        if (lastUpper === 'INCOME' || lastUpper === 'EXPENSE') {
-          filterType = lastUpper;
-          tokens.pop();
+        const typePart = parts[1]?.toUpperCase();
+        if (typePart === 'INCOME' || typePart === 'EXPENSE') {
+          filterType = typePart;
+        } else if (typePart) {
+          throw new AppError('VALIDATION_ERROR', 'Loại danh mục phải là INCOME hoặc EXPENSE.');
         }
-        const query = tokens.join(' ').trim();
         const cat = await findCategoryByName(db, query, filterType, false);
         if (!cat) {
           throw new AppError('NOT_FOUND', `Không tìm thấy danh mục đang hoạt động "${query}".`);
@@ -361,8 +364,61 @@ export async function handleSlashCommand(
         return;
       }
 
+      case '/day': {
+        const rawArg = argsText.trim();
+        let targetDate = today;
+
+        if (rawArg) {
+          const normArg = rawArg
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toLowerCase();
+          if (normArg === 'hom qua') {
+            const d = new Date(`${today}T00:00:00Z`);
+            d.setUTCDate(d.getUTCDate() - 1);
+            targetDate = d.toISOString().slice(0, 10);
+          } else if (isValidCalendarDate(rawArg)) {
+            targetDate = rawArg;
+          } else {
+            const dmy = rawArg.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?$/);
+            const year = dmy?.[3] ? Number(dmy[3]) : Number(today.slice(0, 4));
+            const candidate = dmy
+              ? `${year}-${dmy[2]!.padStart(2, '0')}-${dmy[1]!.padStart(2, '0')}`
+              : '';
+            if (!candidate || !isValidCalendarDate(candidate)) {
+              await tg.sendMessage(
+                chatId,
+                'Cú pháp: <code>/day [YYYY-MM-DD | DD/MM | hôm qua]</code>\nVí dụ: <code>/day 2026-12-10</code> hoặc <code>/day 10/12</code>',
+              );
+              return;
+            }
+            targetDate = candidate;
+          }
+        }
+
+        const [summary, txs] = await Promise.all([
+          getPeriodSummary(db, { fromDate: targetDate, toDate: targetDate }),
+          listTransactions(db, { fromDate: targetDate, toDate: targetDate, limit: 50 }),
+        ]);
+
+        if (txs.length === 0) {
+          await tg.sendMessage(chatId, `Không có giao dịch nào trong ngày <code>${targetDate}</code>.`);
+          return;
+        }
+
+        const sections = [
+          formatSummaryMessage(`ngày ${targetDate}`, summary),
+          '',
+          formatTransactionList(`Chi tiết giao dịch ngày ${targetDate} (${txs.length}):`, txs),
+        ];
+        await tg.sendMessage(chatId, sections.join('\n'));
+        return;
+      }
+
       case '/report': {
-        const [fromDate, toDate] = rest;
+        const parts = argsText.split('|').map((p) => p.trim()).filter(Boolean);
+        const fromDate = parts[0];
+        const toDate = parts[1] ?? fromDate;
         if (
           !fromDate ||
           !toDate ||
@@ -371,25 +427,23 @@ export async function handleSlashCommand(
         ) {
           await tg.sendMessage(
             chatId,
-            'Cú pháp: <code>/report &lt;YYYY-MM-DD&gt; &lt;YYYY-MM-DD&gt;</code>\nVí dụ: <code>/report 2026-12-01 2026-12-11</code>',
+            'Cú pháp: <code>/report &lt;YYYY-MM-DD&gt; [| &lt;YYYY-MM-DD&gt;]</code>\nVí dụ: <code>/report 2026-12-10</code> hoặc <code>/report 2026-12-01 | 2026-12-11</code>',
           );
           return;
         }
         const summary = await getPeriodSummary(db, { fromDate, toDate });
-        await tg.sendMessage(
-          chatId,
-          formatSummaryMessage(`từ ${fromDate} đến ${toDate}`, summary),
-        );
+        const label = fromDate === toDate ? `ngày ${fromDate}` : `từ ${fromDate} đến ${toDate}`;
+        await tg.sendMessage(chatId, formatSummaryMessage(label, summary));
         return;
       }
 
       case '/budget': {
-        const tokens = argsText.split(/\s+/).filter(Boolean);
-        const amountToken = tokens[0];
+        const parts = argsText.split('|').map((p) => p.trim()).filter(Boolean);
+        const amountToken = parts[0];
         if (!amountToken) {
           await tg.sendMessage(
             chatId,
-            'Cú pháp: <code>/budget &lt;số_tiền&gt; [tên_danh_mục] [YYYY-MM]</code>\nVí dụ: <code>/budget 10tr</code> hoặc <code>/budget 3tr Ăn uống</code>',
+            'Cú pháp: <code>/budget &lt;số_tiền&gt; [| &lt;tên_danh_mục&gt;] [| &lt;YYYY-MM&gt;]</code>\nVí dụ: <code>/budget 10tr</code> hoặc <code>/budget 3tr | Ăn uống</code>',
           );
           return;
         }
@@ -399,14 +453,15 @@ export async function handleSlashCommand(
         }
 
         let month = currentMonth;
-        const remainingTokens = tokens.slice(1);
-        const lastToken = remainingTokens[remainingTokens.length - 1];
-        if (lastToken && isValidMonth(lastToken)) {
-          month = lastToken;
-          remainingTokens.pop();
+        let categoryQuery = '';
+        for (const p of parts.slice(1)) {
+          if (isValidMonth(p)) {
+            month = p;
+          } else {
+            categoryQuery = p;
+          }
         }
 
-        const categoryQuery = remainingTokens.join(' ').trim();
         let categoryId: string | null = null;
         let label = 'Tổng chi tiêu tháng';
 
@@ -436,7 +491,7 @@ export async function handleSlashCommand(
         if (budgets.length === 0) {
           await tg.sendMessage(
             chatId,
-            `Chưa có ngân sách nào cho tháng <b>${month}</b>.\nĐặt ngân sách bằng: <code>/budget 10tr</code> hoặc <code>/budget 3tr Ăn uống</code>`,
+            `Chưa có ngân sách nào cho tháng <b>${month}</b>.\nĐặt ngân sách bằng: <code>/budget 10tr</code> hoặc <code>/budget 3tr | Ăn uống</code>`,
           );
           return;
         }
@@ -463,14 +518,16 @@ export async function handleSlashCommand(
       }
 
       case '/budget_delete': {
-        const tokens = rest.slice();
+        const parts = argsText.split('|').map((p) => p.trim()).filter(Boolean);
         let month = currentMonth;
-        const lastToken = tokens[tokens.length - 1];
-        if (lastToken && isValidMonth(lastToken)) {
-          month = lastToken;
-          tokens.pop();
+        let categoryQuery = '';
+        for (const p of parts) {
+          if (isValidMonth(p)) {
+            month = p;
+          } else {
+            categoryQuery = p;
+          }
         }
-        const categoryQuery = tokens.join(' ').trim();
         const budgets = await listBudgetsWithUsage(db, month);
         let targetBudget = null;
         if (!categoryQuery) {
@@ -700,6 +757,74 @@ export async function handleSlashCommand(
         }
 
         if (sub === 'add') {
+          if (!subArgs) {
+            await tg.sendMessage(
+              chatId,
+              [
+                '<b>Cách thêm lịch định kỳ:</b>',
+                '• Tự nhiên: <code>/recurring add ngày 5 tiền thuê nhà 4tr VCB</code>',
+                '• Chi tiết: <code>/recurring add &lt;ngày 1-31&gt; | &lt;EXPENSE|INCOME|TRANSFER&gt; | &lt;số_tiền&gt; | &lt;ví&gt; | &lt;danh_mục/ví_đích&gt; | &lt;tên&gt;</code>',
+              ].join('\n'),
+            );
+            return;
+          }
+
+          if (!subArgs.includes('|')) {
+            const dayMatch = subArgs.match(/^(?:ng[aà]y\s+)?(\d{1,2})\s+(.+)$/i);
+            const dayOfMonth = dayMatch ? Number(dayMatch[1]) : NaN;
+            const naturalText = dayMatch?.[2]?.trim() ?? '';
+            if (
+              !Number.isInteger(dayOfMonth) ||
+              dayOfMonth < 1 ||
+              dayOfMonth > 31 ||
+              !naturalText
+            ) {
+              await tg.sendMessage(
+                chatId,
+                'Cú pháp tự nhiên: <code>/recurring add ngày &lt;1-31&gt; &lt;mô tả giao dịch&gt;</code>\nVí dụ: <code>/recurring add ngày 5 tiền thuê nhà 4tr VCB</code>',
+              );
+              return;
+            }
+
+            const [wallets, categories] = await Promise.all([
+              listWallets(db),
+              listCategories(db),
+            ]);
+            if (wallets.length === 0) {
+              throw new AppError('VALIDATION_ERROR', 'Bạn cần tạo ít nhất một ví trước.');
+            }
+            const drafts = await parseTransactionMessages(ai, naturalText, wallets, categories, today);
+            const draft = drafts[0];
+            if (!draft) {
+              throw new AppError(
+                'VALIDATION_ERROR',
+                'Chưa nhận diện được số tiền giao dịch. Ví dụ: /recurring add ngày 5 tiền nhà 4tr VCB',
+              );
+            }
+
+            const created = await createRecurringRule(db, {
+              name: draft.note || naturalText,
+              type: draft.type,
+              amount: draft.amount,
+              walletId: draft.walletId,
+              toWalletId: draft.toWalletId || undefined,
+              categoryId: draft.categoryId || undefined,
+              dayOfMonth,
+              note: draft.note || naturalText,
+            });
+            const detail =
+              created.type === 'TRANSFER'
+                ? `${escapeHtml(created.walletName)} → ${escapeHtml(created.toWalletName)}`
+                : `${escapeHtml(created.categoryName)} — ${escapeHtml(created.walletName)}`;
+            await tg.sendMessage(
+              chatId,
+              `<b>Đã tạo lịch định kỳ</b> (<code>${created.id.slice(0, 8)}</code>)\n` +
+                `• Ngày ${created.dayOfMonth} hàng tháng | <b>${formatVnd(created.amount)}</b> (${created.type})\n` +
+                `• ${escapeHtml(created.name)} (${detail})`,
+            );
+            return;
+          }
+
           const parts = subArgs.split('|').map((s) => s.trim());
           if (parts.length < 6) {
             await tg.sendMessage(
@@ -871,6 +996,58 @@ export async function handleSlashCommand(
         }
 
         if (sub === 'add') {
+          if (!subArgs) {
+            await tg.sendMessage(
+              chatId,
+              [
+                '<b>Cách thêm mẫu nhanh:</b>',
+                '• Tự nhiên: <code>/quick add cà phê sáng 35k tiền mặt</code>',
+                '• Chi tiết: <code>/quick add &lt;EXPENSE|INCOME|TRANSFER&gt; | &lt;số_tiền&gt; | &lt;ví&gt; | &lt;danh_mục/ví_đích&gt; | &lt;tên&gt;</code>',
+              ].join('\n'),
+            );
+            return;
+          }
+
+          if (!subArgs.includes('|')) {
+            const [wallets, categories] = await Promise.all([
+              listWallets(db),
+              listCategories(db),
+            ]);
+            if (wallets.length === 0) {
+              throw new AppError('VALIDATION_ERROR', 'Bạn cần tạo ít nhất một ví trước.');
+            }
+            const drafts = await parseTransactionMessages(ai, subArgs, wallets, categories, today);
+            const draft = drafts[0];
+            if (!draft) {
+              throw new AppError(
+                'VALIDATION_ERROR',
+                'Chưa nhận diện được số tiền. Ví dụ: /quick add cà phê sáng 35k tiền mặt',
+              );
+            }
+
+            const created = await createQuickTemplate(db, {
+              name: draft.note || subArgs,
+              type: draft.type,
+              amount: draft.amount,
+              walletId: draft.walletId,
+              toWalletId: draft.toWalletId || undefined,
+              categoryId: draft.categoryId || undefined,
+              note: draft.note || subArgs,
+            });
+            const detail =
+              created.type === 'TRANSFER'
+                ? `${escapeHtml(created.walletName)} → ${escapeHtml(created.toWalletName)}`
+                : `${escapeHtml(created.categoryName)} — ${escapeHtml(created.walletName)}`;
+            await tg.sendMessage(
+              chatId,
+              `<b>Đã lưu mẫu nhanh</b> (<code>${created.id.slice(0, 8)}</code>)\n` +
+                `• <b>${escapeHtml(created.name)}</b> | <b>${formatVnd(created.amount)}</b> (${created.type})\n` +
+                `• ${detail}\n` +
+                `• Gõ /quick để bấm ghi nhanh 1 chạm.`,
+            );
+            return;
+          }
+
           const parts = subArgs.split('|').map((s) => s.trim());
           if (parts.length < 5) {
             await tg.sendMessage(

@@ -108,20 +108,21 @@ npm test            # Chạy toàn bộ bộ kiểm thử Vitest (gồm SQLite t
 | --- | --- |
 | `<tin nhắn tự nhiên>` | Workers AI bóc tách 1 hoặc nhiều giao dịch & hiện nút xác nhận |
 | `<ảnh hóa đơn / biên lai>` | Workers AI Vision đọc ảnh hóa đơn/chuyển khoản (hỗ trợ kèm chú thích) & hiện nút xác nhận |
-| `/wallet <tên> <CASH\|BANK\|EWALLET\|OTHER> [số_dư]` | Tạo ví mới |
+| `/wallet <tên> \| <CASH\|BANK\|EWALLET\|OTHER> [\| <số_dư>]` | Tạo ví mới |
 | `/wallets` hoặc `/balance` | Xem số dư động của các ví & tổng tài sản |
 | `/wallet_edit <cũ> \| <mới\|-> \| <loại\|-> \| <số_dư\|->` | Sửa tên, loại hoặc số dư ban đầu của ví |
 | `/wallet_archive <tên_ví>` | Lưu trữ ví (chỉ khi số dư = 0) |
 | `/categories` | Xem danh mục thu/chi |
-| `/cat_add <INCOME\|EXPENSE> <tên>` | Thêm danh mục mới |
-| `/cat_archive <tên> [INCOME\|EXPENSE]` | Lưu trữ danh mục |
+| `/cat_add <INCOME\|EXPENSE> \| <tên>` | Thêm danh mục mới |
+| `/cat_archive <tên> [\| <INCOME\|EXPENSE>]` | Lưu trữ danh mục |
 | `/today` | Tổng kết thu chi hôm nay |
+| `/day [YYYY-MM-DD\|DD/MM\|hôm qua]` | Tổng kết & danh sách chi tiết giao dịch của 1 ngày cụ thể |
 | `/month [YYYY-MM]` | Tổng kết thu chi theo tháng |
 | `/year [YYYY]` | Tổng kết thu chi theo năm |
-| `/report <YYYY-MM-DD> <YYYY-MM-DD>` | Tổng kết theo khoảng ngày tùy chọn |
-| `/budget <số_tiền> [danh_mục] [YYYY-MM]` | Đặt/cập nhật hạn mức ngân sách |
+| `/report <YYYY-MM-DD> [\| <YYYY-MM-DD>]` | Tổng kết theo 1 ngày hoặc khoảng ngày tùy chọn |
+| `/budget <số_tiền> [\| <danh_mục>] [\| <YYYY-MM>]` | Đặt/cập nhật hạn mức ngân sách |
 | `/budgets [YYYY-MM]` | Xem tiến độ & trạng thái ngân sách |
-| `/budget_delete [danh_mục] [YYYY-MM]` | Xóa mềm ngân sách |
+| `/budget_delete [<danh_mục>] [\| <YYYY-MM>]` | Xóa mềm ngân sách |
 | `/recent [số_lượng]` | Xem các giao dịch gần nhất kèm mã ngắn |
 | `/search <từ_khóa>` | Tìm kiếm giao dịch theo ghi chú |
 | `/edit <mã_ngắn> amount=... date=YYYY-MM-DD note=...` | Sửa giao dịch đã lưu (có kiểm tra `revision`) |
@@ -129,5 +130,5 @@ npm test            # Chạy toàn bộ bộ kiểm thử Vitest (gồm SQLite t
 | `/restore <mã_ngắn>` | Khôi phục giao dịch đã xóa mềm |
 | `/export [YYYY-MM]` | Xuất tệp CSV (UTF-8 BOM, mở đẹp bằng Excel) |
 | `<tệp .csv>` | Nhập hàng loạt giao dịch từ tệp CSV sao lưu (có xem trước & chống trùng) |
-| `/recurring [add\|pause\|resume\|delete\|run]` | Quản lý & chạy giao dịch định kỳ hàng tháng |
-| `/quick [add\|delete]` | Xem mẫu giao dịch nhanh (nút bấm 1 chạm) |
+| `/recurring [add\|pause\|resume\|delete\|run]` | Quản lý lịch định kỳ (hỗ trợ gõ tự nhiên `ngày 5 tiền nhà 4tr VCB` hoặc dùng `\|`) |
+| `/quick [add\|delete]` | Mẫu nhanh 1 chạm (hỗ trợ gõ tự nhiên `cà phê sáng 35k tiền mặt` hoặc dùng `\|`) |
