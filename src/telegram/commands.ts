@@ -42,8 +42,8 @@ import { AppError } from '../errors';
 import type { CategoryType } from '../types';
 import {
   currentMonthInTimezone,
-  isValidCalendarDate,
-  isValidMonth,
+  parseFlexibleDate,
+  parseFlexibleMonth,
   todayInTimezone,
 } from '../utils/datetime';
 import {
@@ -78,11 +78,11 @@ function formatHelp(): string {
     '• <code>/cat_archive &lt;tên&gt; [| &lt;INCOME|EXPENSE&gt;]</code>',
     '',
     '<b>4. Thống kê &amp; Ngân sách:</b>',
-    '• <code>/today</code> | <code>/day [YYYY-MM-DD|DD/MM|hôm qua]</code> — Chi tiết 1 ngày',
-    '• <code>/month [YYYY-MM]</code> | <code>/year [YYYY]</code>',
-    '• <code>/report &lt;YYYY-MM-DD&gt; [| &lt;YYYY-MM-DD&gt;]</code> — Tổng kết theo ngày/khoảng ngày',
-    '• <code>/budget &lt;số_tiền&gt; [| &lt;danh_mục&gt;] [| &lt;YYYY-MM&gt;]</code>',
-    '• <code>/budgets [YYYY-MM]</code> | <code>/budget_delete [&lt;danh_mục&gt;] [| &lt;YYYY-MM&gt;]</code>',
+    '• <code>/today</code> | <code>/day [DD/MM/YYYY|DD/MM|hôm qua]</code> — Chi tiết 1 ngày',
+    '• <code>/month [MM/YYYY|YYYY-MM|tháng trước]</code> | <code>/year [YYYY]</code>',
+    '• <code>/report &lt;ngày&gt; [| &lt;ngày&gt;]</code> — Tổng kết theo ngày/khoảng ngày',
+    '• <code>/budget &lt;số_tiền&gt; [| &lt;danh_mục&gt;] [| &lt;tháng&gt;]</code>',
+    '• <code>/budgets [tháng]</code> | <code>/budget_delete [&lt;danh_mục&gt;] [| &lt;tháng&gt;]</code>',
     '',
     '<b>5. Tra cứu, sửa, xóa &amp; xuất/nhập CSV:</b>',
     '• <code>/recent [số_lượng]</code> | <code>/search &lt;từ_khóa&gt;</code>',
@@ -107,6 +107,7 @@ function formatHelp(): string {
 
 function parseEditArgs(
   rawArgs: string,
+  today: string,
 ): { amount?: number; date?: string; note?: string } {
   const result: { amount?: number; date?: string; note?: string } = {};
   const regex = /\b(amount|date|note)=("([^"]*)"|'([^']*)'|(\S+))/gi;
@@ -123,7 +124,14 @@ function parseEditArgs(
       }
       result.amount = parsed;
     } else if (key === 'date') {
-      result.date = value;
+      const parsedDate = parseFlexibleDate(value, today);
+      if (!parsedDate) {
+        throw new AppError(
+          'VALIDATION_ERROR',
+          `Ngày không hợp lệ: "${value}" (dùng DD/MM/YYYY hoặc YYYY-MM-DD).`,
+        );
+      }
+      result.date = parsedDate;
     } else if (key === 'note') {
       // If note= was unquoted and followed by plain words without key=, capture rest of line
       if (match[3] === undefined && match[4] === undefined) {
@@ -345,13 +353,19 @@ export async function handleSlashCommand(
       }
 
       case '/today': {
-        const summary = await getPeriodSummary(db, { date: today });
-        await tg.sendMessage(chatId, formatSummaryMessage(`Hôm nay (${today})`, summary));
+        await tg.sendMessage(chatId, await renderDayReport(db, today, `Hôm nay (${today})`));
         return;
       }
 
       case '/month': {
-        const month = rest[0] && isValidMonth(rest[0]) ? rest[0] : currentMonth;
+        const month = argsText ? parseFlexibleMonth(argsText, currentMonth) : currentMonth;
+        if (!month) {
+          await tg.sendMessage(
+            chatId,
+            'Cú pháp: <code>/month [MM/YYYY | YYYY-MM | tháng trước]</code>\nVí dụ: <code>/month 11/2026</code> hoặc <code>/month tháng trước</code>',
+          );
+          return;
+        }
         const summary = await getPeriodSummary(db, { month });
         await tg.sendMessage(chatId, formatSummaryMessage(`Tháng ${month}`, summary));
         return;
@@ -365,69 +379,26 @@ export async function handleSlashCommand(
       }
 
       case '/day': {
-        const rawArg = argsText.trim();
-        let targetDate = today;
-
-        if (rawArg) {
-          const normArg = rawArg
-            .normalize('NFD')
-            .replace(/[\u0300-\u036f]/g, '')
-            .toLowerCase();
-          if (normArg === 'hom qua') {
-            const d = new Date(`${today}T00:00:00Z`);
-            d.setUTCDate(d.getUTCDate() - 1);
-            targetDate = d.toISOString().slice(0, 10);
-          } else if (isValidCalendarDate(rawArg)) {
-            targetDate = rawArg;
-          } else {
-            const dmy = rawArg.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?$/);
-            const year = dmy?.[3] ? Number(dmy[3]) : Number(today.slice(0, 4));
-            const candidate = dmy
-              ? `${year}-${dmy[2]!.padStart(2, '0')}-${dmy[1]!.padStart(2, '0')}`
-              : '';
-            if (!candidate || !isValidCalendarDate(candidate)) {
-              await tg.sendMessage(
-                chatId,
-                'Cú pháp: <code>/day [YYYY-MM-DD | DD/MM | hôm qua]</code>\nVí dụ: <code>/day 2026-12-10</code> hoặc <code>/day 10/12</code>',
-              );
-              return;
-            }
-            targetDate = candidate;
-          }
-        }
-
-        const [summary, txs] = await Promise.all([
-          getPeriodSummary(db, { fromDate: targetDate, toDate: targetDate }),
-          listTransactions(db, { fromDate: targetDate, toDate: targetDate, limit: 50 }),
-        ]);
-
-        if (txs.length === 0) {
-          await tg.sendMessage(chatId, `Không có giao dịch nào trong ngày <code>${targetDate}</code>.`);
+        const targetDate = argsText ? parseFlexibleDate(argsText, today) : today;
+        if (!targetDate) {
+          await tg.sendMessage(
+            chatId,
+            'Cú pháp: <code>/day [DD/MM/YYYY | DD/MM | YYYY-MM-DD | hôm qua]</code>\nVí dụ: <code>/day 10/12/2026</code> hoặc <code>/day 10/12</code>',
+          );
           return;
         }
-
-        const sections = [
-          formatSummaryMessage(`ngày ${targetDate}`, summary),
-          '',
-          formatTransactionList(`Chi tiết giao dịch ngày ${targetDate} (${txs.length}):`, txs),
-        ];
-        await tg.sendMessage(chatId, sections.join('\n'));
+        await tg.sendMessage(chatId, await renderDayReport(db, targetDate, `ngày ${targetDate}`));
         return;
       }
 
       case '/report': {
         const parts = argsText.split('|').map((p) => p.trim()).filter(Boolean);
-        const fromDate = parts[0];
-        const toDate = parts[1] ?? fromDate;
-        if (
-          !fromDate ||
-          !toDate ||
-          !isValidCalendarDate(fromDate) ||
-          !isValidCalendarDate(toDate)
-        ) {
+        const fromDate = parts[0] ? parseFlexibleDate(parts[0], today) : null;
+        const toDate = parts[1] ? parseFlexibleDate(parts[1], today) : fromDate;
+        if (!fromDate || !toDate) {
           await tg.sendMessage(
             chatId,
-            'Cú pháp: <code>/report &lt;YYYY-MM-DD&gt; [| &lt;YYYY-MM-DD&gt;]</code>\nVí dụ: <code>/report 2026-12-10</code> hoặc <code>/report 2026-12-01 | 2026-12-11</code>',
+            'Cú pháp: <code>/report &lt;DD/MM/YYYY&gt; [| &lt;DD/MM/YYYY&gt;]</code>\nVí dụ: <code>/report 10/12/2026</code> hoặc <code>/report 01/12/2026 | 12/12/2026</code>',
           );
           return;
         }
@@ -443,7 +414,7 @@ export async function handleSlashCommand(
         if (!amountToken) {
           await tg.sendMessage(
             chatId,
-            'Cú pháp: <code>/budget &lt;số_tiền&gt; [| &lt;tên_danh_mục&gt;] [| &lt;YYYY-MM&gt;]</code>\nVí dụ: <code>/budget 10tr</code> hoặc <code>/budget 3tr | Ăn uống</code>',
+            'Cú pháp: <code>/budget &lt;số_tiền&gt; [| &lt;tên_danh_mục&gt;] [| &lt;MM/YYYY&gt;]</code>\nVí dụ: <code>/budget 10tr</code> hoặc <code>/budget 3tr | Ăn uống</code>',
           );
           return;
         }
@@ -455,8 +426,9 @@ export async function handleSlashCommand(
         let month = currentMonth;
         let categoryQuery = '';
         for (const p of parts.slice(1)) {
-          if (isValidMonth(p)) {
-            month = p;
+          const parsedMonth = parseFlexibleMonth(p, currentMonth);
+          if (parsedMonth) {
+            month = parsedMonth;
           } else {
             categoryQuery = p;
           }
@@ -486,7 +458,14 @@ export async function handleSlashCommand(
       }
 
       case '/budgets': {
-        const month = rest[0] && isValidMonth(rest[0]) ? rest[0] : currentMonth;
+        const month = argsText ? parseFlexibleMonth(argsText, currentMonth) : currentMonth;
+        if (!month) {
+          await tg.sendMessage(
+            chatId,
+            'Cú pháp: <code>/budgets [MM/YYYY | YYYY-MM | tháng trước]</code>',
+          );
+          return;
+        }
         const budgets = await listBudgetsWithUsage(db, month);
         if (budgets.length === 0) {
           await tg.sendMessage(
@@ -522,8 +501,9 @@ export async function handleSlashCommand(
         let month = currentMonth;
         let categoryQuery = '';
         for (const p of parts) {
-          if (isValidMonth(p)) {
-            month = p;
+          const parsedMonth = parseFlexibleMonth(p, currentMonth);
+          if (parsedMonth) {
+            month = parsedMonth;
           } else {
             categoryQuery = p;
           }
@@ -602,7 +582,7 @@ export async function handleSlashCommand(
         if (!tx) {
           throw new AppError('NOT_FOUND', `Không tìm thấy giao dịch với mã "${prefix}".`);
         }
-        const patch = parseEditArgs(editBody);
+        const patch = parseEditArgs(editBody, today);
         if (
           patch.amount === undefined &&
           patch.date === undefined &&
@@ -668,8 +648,15 @@ export async function handleSlashCommand(
       }
 
       case '/export': {
-        const month = rest[0] && isValidMonth(rest[0]) ? rest[0] : undefined;
-        const txs = await listTransactions(db, { month });
+        const month = argsText ? parseFlexibleMonth(argsText, currentMonth) : undefined;
+        if (argsText && !month) {
+          await tg.sendMessage(
+            chatId,
+            'Cú pháp: <code>/export [MM/YYYY | YYYY-MM | tháng trước]</code>',
+          );
+          return;
+        }
+        const txs = await listTransactions(db, { month: month ?? undefined });
         if (txs.length === 0) {
           await tg.sendMessage(
             chatId,
@@ -1144,6 +1131,26 @@ export async function handleSlashCommand(
         : 'Đã có lỗi khi xử lý lệnh. Vui lòng thử lại.';
     await tg.sendMessage(chatId, `<b>Lỗi:</b> ${escapeHtml(message)}`);
   }
+}
+
+async function renderDayReport(
+  db: D1Database,
+  targetDate: string,
+  title: string,
+): Promise<string> {
+  const [summary, txs] = await Promise.all([
+    getPeriodSummary(db, { fromDate: targetDate, toDate: targetDate }),
+    listTransactions(db, { fromDate: targetDate, toDate: targetDate, limit: 50 }),
+  ]);
+
+  const sections = [formatSummaryMessage(title, summary)];
+  if (txs.length > 0) {
+    sections.push(
+      '',
+      formatTransactionList(`Chi tiết giao dịch ngày ${targetDate} (${txs.length}):`, txs),
+    );
+  }
+  return sections.join('\n');
 }
 
 function formatTransactionList(

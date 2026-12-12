@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { timingSafeEqual } from '../src/utils/crypto';
 import { parseCsvRows, parseTransactionsCsv } from '../src/utils/csv';
-import { isValidCalendarDate, isValidMonth, shiftDays } from '../src/utils/datetime';
+import {
+  isValidCalendarDate,
+  isValidMonth,
+  parseFlexibleDate,
+  parseFlexibleMonth,
+  shiftDays,
+} from '../src/utils/datetime';
 import {
   buildCsv,
   escapeCsvCell,
@@ -62,6 +68,20 @@ describe('datetime helpers', () => {
     expect(isValidMonth('2026-12')).toBe(true);
     expect(isValidMonth('2026-00')).toBe(false);
     expect(shiftDays('2026-03-01', -1)).toBe('2026-02-28');
+  });
+
+  it('parses flexible Vietnamese dates (DD/MM/YYYY, DD/MM, YYYY-MM-DD, relative) and months', () => {
+    expect(parseFlexibleDate('10/12/2026', '2026-12-12')).toBe('2026-12-10');
+    expect(parseFlexibleDate('5/2', '2026-12-12')).toBe('2026-02-05');
+    expect(parseFlexibleDate('hôm qua', '2026-12-12')).toBe('2026-12-11');
+    expect(parseFlexibleDate('2026-12-01', '2026-12-12')).toBe('2026-12-01');
+    expect(parseFlexibleDate('31/02/2026', '2026-12-12')).toBeNull();
+
+    expect(parseFlexibleMonth('11/2026', '2026-12')).toBe('2026-11');
+    expect(parseFlexibleMonth('2/2026', '2026-12')).toBe('2026-02');
+    expect(parseFlexibleMonth('tháng trước', '2026-01')).toBe('2025-12');
+    expect(parseFlexibleMonth('2026-12', '2026-12')).toBe('2026-12');
+    expect(parseFlexibleMonth('13/2026', '2026-12')).toBeNull();
   });
 });
 
