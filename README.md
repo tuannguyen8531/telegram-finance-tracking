@@ -18,8 +18,11 @@
 - **Kỷ luật dữ liệu tài chính chặt chẽ:** Chặn ngày tương lai, chặn ngày trước ngày mở ví (`openedOn`), chặn lưu trữ ví còn số dư khác `0`, chống trùng tên danh mục active cùng loại (chuẩn hóa NFC giữ dấu tiếng Việt), chặn đổi loại danh mục đã phát sinh giao dịch hoặc ngân sách, chống trùng `update_id` và `requestId`.
 - **Bảo mật hai lớp:** Xác thực `X-Telegram-Bot-Api-Secret-Token` bằng `timingSafeEqual` (Web Crypto SHA-256) và khóa quyền truy cập theo `TELEGRAM_ALLOWED_USER_ID` / `TELEGRAM_CHAT_ID`.
 - **Xuất & Nhập Excel (CSV UTF-8 BOM):** Lệnh `/export [YYYY-MM]` gửi tệp `.csv` có BOM UTF-8 và lớp chống Formula Injection; gửi lại tệp `.csv` vào Bot để nhập hàng loạt có xem trước (tối đa 100 dòng/lượt, chống trùng theo `id`).
+- **Ghi chi tiêu bằng tin nhắn thoại (Voice Note — Workers AI Whisper):** Gửi trực tiếp tin nhắn thoại tiếng Việt vào Bot -> `@cf/openai/whisper-large-v3-turbo` chuyển giọng nói thành văn bản và mở ngay thẻ xác nhận **Lưu / Hủy**.
+- **Trợ lý phân tích sổ sách (`/ask`):** Hỏi đáp tiếng Việt tự nhiên về chi tiêu, so sánh tháng/tuần và ngân sách dựa trên dữ liệu D1 thật.
+- **Sổ Vay / Cho vay / Ứng tiền (`/debt`):** Quản lý khoản cho vay (`LENT`) và đi vay (`BORROWED`), bấm 1 chạm **Đã trả** để tự ghi giao dịch thu/chi tương ứng vào ví.
 - **Tự động hóa & Mẫu nhanh (Phase 2):**
-  - **Giao dịch định kỳ & Sao lưu tự động (Cron Triggers):** Lệnh `/recurring` quản lý các khoản thu/chi/chuyển ví cố định hàng tháng; Cron hàng ngày (`08:00` giờ VN) tự ghi khoản đến hạn và tự gửi báo cáo + tệp CSV sao lưu tháng trước vào đầu tháng.
+  - **Cron Triggers (2 lịch miễn phí):** `08:00` sáng tự ghi giao dịch định kỳ (`/recurring`), gửi báo cáo + CSV sao lưu đầu tháng, dọn bản ghi cũ > 30 ngày; `22:00` tối nhắc ghi sổ nếu cả ngày chưa có giao dịch + gửi tổng kết Chủ nhật hàng tuần (kèm cảnh báo sớm ngân sách ≥ 80%).
   - **Mẫu giao dịch nhanh (`/quick`):** Lưu sẵn các khoản lặp lại hay dùng và bấm nút 1 chạm để mở thẻ xác nhận; mọi thẻ xác nhận đều hỗ trợ nút **Đổi ví / Đổi danh mục** và **Reply để sửa nhanh** trước khi lưu.
 
 ## Khởi chạy cục bộ (Local)
@@ -108,6 +111,7 @@ npm test            # Chạy toàn bộ bộ kiểm thử Vitest (gồm SQLite t
 | --- | --- |
 | `<tin nhắn tự nhiên>` | Workers AI bóc tách 1 hoặc nhiều giao dịch & hiện nút xác nhận |
 | `<ảnh hóa đơn / biên lai>` | Workers AI Vision đọc ảnh hóa đơn/chuyển khoản (hỗ trợ kèm chú thích) & hiện nút xác nhận |
+| `<tin nhắn thoại (Voice)>` | Workers AI Whisper chuyển giọng nói tiếng Việt thành giao dịch & hiện nút xác nhận |
 | `/wallet <tên> \| <CASH\|BANK\|EWALLET\|OTHER> [\| <số_dư>]` | Tạo ví mới |
 | `/wallets` hoặc `/balance` | Xem số dư động của các ví & tổng tài sản |
 | `/wallet_edit <cũ> \| <mới\|-> \| <loại\|-> \| <số_dư\|->` | Sửa tên, loại hoặc số dư ban đầu của ví |
@@ -132,3 +136,5 @@ npm test            # Chạy toàn bộ bộ kiểm thử Vitest (gồm SQLite t
 | `<tệp .csv>` | Nhập hàng loạt giao dịch từ tệp CSV sao lưu (có xem trước & chống trùng) |
 | `/recurring [add\|pause\|resume\|delete\|run]` | Quản lý lịch định kỳ (hỗ trợ gõ tự nhiên `ngày 5 tiền nhà 4tr VCB` hoặc dùng `\|`) |
 | `/quick [add\|delete]` | Mẫu nhanh 1 chạm (hỗ trợ gõ tự nhiên `cà phê sáng 35k tiền mặt` hoặc dùng `\|`) |
+| `/debt [all\|add\|settle\|delete]` | Sổ theo dõi Vay / Cho vay / Ứng tiền (có nút Đã trả 1 chạm) |
+| `/ask <câu hỏi>` | Hỏi AI phân tích chi tiêu dựa trên số liệu D1 thật |

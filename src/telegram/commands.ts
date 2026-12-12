@@ -1,3 +1,4 @@
+import { answerFinanceQuestion } from '../ai/analyst';
 import { parseTransactionMessages } from '../ai/parser';
 import { listBudgetsWithUsage, softDeleteBudget, upsertBudget } from '../db/budgets';
 import {
@@ -6,6 +7,13 @@ import {
   findCategoryByName,
   listCategories,
 } from '../db/categories';
+import {
+  createDebt,
+  deleteDebt,
+  findDebtByShortId,
+  listDebts,
+  settleDebt,
+} from '../db/debts';
 import {
   createRecurringRule,
   deleteRecurringRule,
@@ -42,6 +50,8 @@ import { AppError } from '../errors';
 import type { CategoryType } from '../types';
 import {
   currentMonthInTimezone,
+  formatDisplayDate,
+  formatDisplayMonth,
   parseFlexibleDate,
   parseFlexibleMonth,
   todayInTimezone,
@@ -63,7 +73,7 @@ function formatHelp(): string {
     '• <code>nhận lương 20tr vào VCB</code>',
     '• <code>chuyển 2tr từ VCB sang Tiền mặt</code>',
     '• <code>sáng ăn phở 45k, trưa cơm 50k, chiều đổ xăng 60k</code>',
-    '• Hoặc gửi trực tiếp <b>ảnh hóa đơn / biên lai chuyển khoản</b> (có thể kèm chú thích)',
+    '• Hoặc gửi trực tiếp <b>ảnh hóa đơn / biên lai</b> hoặc <b>tin nhắn thoại (Voice)</b>',
     '• Khi xem trước có thể bấm <b>Đổi ví / Đổi danh mục</b> hoặc <b>Reply</b> để sửa nhanh',
     '',
     '<b>2. Quản lý ví:</b>',
@@ -97,11 +107,14 @@ function formatHelp(): string {
     '• Chi tiết: <code>/recurring add &lt;ngày&gt; | &lt;loại&gt; | &lt;số_tiền&gt; | &lt;ví&gt; | &lt;danh_mục/ví_đích&gt; | &lt;tên&gt;</code>',
     '• <code>/recurring pause|resume|delete &lt;mã&gt;</code> | <code>/recurring run</code>',
     '',
-    '<b>7. Mẫu giao dịch nhanh (/quick):</b>',
+    '<b>7. Mẫu nhanh (/quick), Vay/Nợ (/debt) &amp; Hỏi AI (/ask):</b>',
     '• <code>/quick</code> — Mở nút bấm ghi nhanh 1 chạm',
     '• Tự nhiên: <code>/quick add cà phê sáng 35k tiền mặt</code>',
     '• Chi tiết: <code>/quick add &lt;loại&gt; | &lt;số_tiền&gt; | &lt;ví&gt; | &lt;danh_mục/ví_đích&gt; | &lt;tên&gt;</code>',
     '• <code>/quick delete &lt;mã&gt;</code>',
+    '• <code>/debt</code> — Sổ Vay / Cho vay (có nút Đã trả 1 chạm)',
+    '• <code>/debt add &lt;LENT|BORROWED&gt; | &lt;người&gt; | &lt;số_tiền&gt; | &lt;ví&gt; [| &lt;ghi_chú&gt;] [| &lt;hạn_trả&gt;]</code>',
+    '• <code>/ask &lt;câu hỏi&gt;</code> — Hỏi AI phân tích sổ thu chi',
   ].join('\n');
 }
 
@@ -353,7 +366,10 @@ export async function handleSlashCommand(
       }
 
       case '/today': {
-        await tg.sendMessage(chatId, await renderDayReport(db, today, `Hôm nay (${today})`));
+        await tg.sendMessage(
+          chatId,
+          await renderDayReport(db, today, `Hôm nay (${formatDisplayDate(today)})`),
+        );
         return;
       }
 
@@ -367,7 +383,10 @@ export async function handleSlashCommand(
           return;
         }
         const summary = await getPeriodSummary(db, { month });
-        await tg.sendMessage(chatId, formatSummaryMessage(`Tháng ${month}`, summary));
+        await tg.sendMessage(
+          chatId,
+          formatSummaryMessage(`Tháng ${formatDisplayMonth(month)}`, summary),
+        );
         return;
       }
 
@@ -387,7 +406,10 @@ export async function handleSlashCommand(
           );
           return;
         }
-        await tg.sendMessage(chatId, await renderDayReport(db, targetDate, `ngày ${targetDate}`));
+        await tg.sendMessage(
+          chatId,
+          await renderDayReport(db, targetDate, `ngày ${formatDisplayDate(targetDate)}`),
+        );
         return;
       }
 
@@ -403,7 +425,10 @@ export async function handleSlashCommand(
           return;
         }
         const summary = await getPeriodSummary(db, { fromDate, toDate });
-        const label = fromDate === toDate ? `ngày ${fromDate}` : `từ ${fromDate} đến ${toDate}`;
+        const label =
+          fromDate === toDate
+            ? `ngày ${formatDisplayDate(fromDate)}`
+            : `từ ${formatDisplayDate(fromDate)} đến ${formatDisplayDate(toDate)}`;
         await tg.sendMessage(chatId, formatSummaryMessage(label, summary));
         return;
       }
@@ -452,7 +477,7 @@ export async function handleSlashCommand(
         const budget = await upsertBudget(db, { month, categoryId, amount });
         await tg.sendMessage(
           chatId,
-          `Đã lưu ngân sách <b>${escapeHtml(label)}</b> (${budget.month}):\nHạn mức: <b>${formatVnd(budget.amount)}</b> (rev ${budget.revision})`,
+          `Đã lưu ngân sách <b>${escapeHtml(label)}</b> (${formatDisplayMonth(budget.month)}):\nHạn mức: <b>${formatVnd(budget.amount)}</b> (rev ${budget.revision})`,
         );
         return;
       }
@@ -470,12 +495,12 @@ export async function handleSlashCommand(
         if (budgets.length === 0) {
           await tg.sendMessage(
             chatId,
-            `Chưa có ngân sách nào cho tháng <b>${month}</b>.\nĐặt ngân sách bằng: <code>/budget 10tr</code> hoặc <code>/budget 3tr | Ăn uống</code>`,
+            `Chưa có ngân sách nào cho tháng <b>${formatDisplayMonth(month)}</b>.\nĐặt ngân sách bằng: <code>/budget 10tr</code> hoặc <code>/budget 3tr | Ăn uống</code>`,
           );
           return;
         }
         const lines = [
-          `<b>Ngân sách tháng ${month}:</b>`,
+          `<b>Ngân sách tháng ${formatDisplayMonth(month)}:</b>`,
           '',
           ...budgets.map((b) => {
             const statusText =
@@ -524,7 +549,7 @@ export async function handleSlashCommand(
         await softDeleteBudget(db, targetBudget.id, targetBudget.revision);
         await tg.sendMessage(
           chatId,
-          `Đã xóa ngân sách <b>${escapeHtml(targetBudget.categoryName)}</b> (${month}).`,
+          `Đã xóa ngân sách <b>${escapeHtml(targetBudget.categoryName)}</b> (${formatDisplayMonth(month)}).`,
         );
         return;
       }
@@ -602,7 +627,7 @@ export async function handleSlashCommand(
         await tg.sendMessage(
           chatId,
           `<b>Đã cập nhật giao dịch</b> (<code>${updated.id.slice(0, 8)}</code>, rev ${updated.revision})\n` +
-            `• ${updated.date} | <b>${formatVnd(updated.amount)}</b> (${updated.type})\n` +
+            `• ${formatDisplayDate(updated.date)} | <b>${formatVnd(updated.amount)}</b> (${updated.type})\n` +
             (updated.note ? `• Ghi chú: ${escapeHtml(updated.note)}` : ''),
         );
         return;
@@ -624,7 +649,7 @@ export async function handleSlashCommand(
         await softDeleteTransaction(db, tx.id, tx.revision);
         await tg.sendMessage(
           chatId,
-          `Đã xóa mềm giao dịch <code>${tx.id.slice(0, 8)}</code> (${tx.date} — ${formatVnd(tx.amount)}).\nKhôi phục bằng: <code>/restore ${tx.id.slice(0, 8)}</code>`,
+          `Đã xóa mềm giao dịch <code>${tx.id.slice(0, 8)}</code> (${formatDisplayDate(tx.date)} — ${formatVnd(tx.amount)}).\nKhôi phục bằng: <code>/restore ${tx.id.slice(0, 8)}</code>`,
         );
         return;
       }
@@ -642,7 +667,7 @@ export async function handleSlashCommand(
         const restored = await restoreTransaction(db, tx.id);
         await tg.sendMessage(
           chatId,
-          `Đã khôi phục giao dịch <code>${restored.id.slice(0, 8)}</code> (${restored.date} — ${formatVnd(restored.amount)}, rev ${restored.revision}).`,
+          `Đã khôi phục giao dịch <code>${restored.id.slice(0, 8)}</code> (${formatDisplayDate(restored.date)} — ${formatVnd(restored.amount)}, rev ${restored.revision}).`,
         );
         return;
       }
@@ -698,7 +723,7 @@ export async function handleSlashCommand(
           chatId,
           filename,
           csv,
-          `Xuất ${txs.length} giao dịch${month ? ` tháng ${month}` : ''} (UTF-8 BOM — mở trực tiếp bằng Excel).`,
+          `Xuất ${txs.length} giao dịch${month ? ` tháng ${formatDisplayMonth(month)}` : ''} (UTF-8 BOM — mở trực tiếp bằng Excel).`,
         );
         return;
       }
@@ -733,7 +758,9 @@ export async function handleSlashCommand(
                 r.type === 'TRANSFER'
                   ? `${escapeHtml(r.walletName)} → ${escapeHtml(r.toWalletName)}`
                   : `${escapeHtml(r.categoryName)} (${escapeHtml(r.walletName)})`;
-              const lastRun = r.lastRunMonth ? ` | Lần cuối: ${r.lastRunMonth}` : '';
+              const lastRun = r.lastRunMonth
+                ? ` | Lần cuối: ${formatDisplayMonth(r.lastRunMonth)}`
+                : '';
               return `• <code>${r.id.slice(0, 8)}</code> | Ngày ${r.dayOfMonth} | <b>${sign}${formatVnd(r.amount)}</b> | ${escapeHtml(r.name)}\n  ${detail} [${status}${lastRun}]`;
             }),
             '',
@@ -904,7 +931,10 @@ export async function handleSlashCommand(
         if (sub === 'run') {
           const { created, skipped } = await processDueRecurringRules(db, today);
           if (created.length === 0 && skipped.length === 0) {
-            await tg.sendMessage(chatId, `Không có lịch định kỳ nào đến hạn tính tới ${today}.`);
+            await tg.sendMessage(
+              chatId,
+              `Không có lịch định kỳ nào đến hạn tính tới ${formatDisplayDate(today)}.`,
+            );
             return;
           }
           const lines: string[] = [];
@@ -912,7 +942,7 @@ export async function handleSlashCommand(
             lines.push(`<b>Đã ghi ${created.length} giao dịch định kỳ:</b>`);
             for (const item of created) {
               lines.push(
-                `• <code>${item.transaction.id.slice(0, 8)}</code> | ${item.transaction.date} | <b>${formatVnd(item.transaction.amount)}</b> | ${escapeHtml(item.rule.name)}`,
+                `• <code>${item.transaction.id.slice(0, 8)}</code> | ${formatDisplayDate(item.transaction.date)} | <b>${formatVnd(item.transaction.amount)}</b> | ${escapeHtml(item.rule.name)}`,
               );
             }
           }
@@ -1117,6 +1147,192 @@ export async function handleSlashCommand(
         return;
       }
 
+      case '/ask': {
+        if (!argsText) {
+          await tg.sendMessage(
+            chatId,
+            [
+              'Cú pháp: <code>/ask &lt;câu hỏi về sổ thu chi&gt;</code>',
+              'Ví dụ:',
+              '• <code>/ask tháng này ăn uống có tăng so với tháng trước không?</code>',
+              '• <code>/ask tuần này khoản nào tốn tiền nhất?</code>',
+            ].join('\n'),
+          );
+          return;
+        }
+        const answer = await answerFinanceQuestion(db, ai, argsText, today);
+        await tg.sendMessage(chatId, escapeHtml(answer));
+        return;
+      }
+
+      case '/debt': {
+        const sub = rest[0]?.toLowerCase() ?? '';
+        const subArgs = argsText.slice(sub.length).trim();
+
+        if (!sub || sub === 'list' || sub === 'all') {
+          const includeSettled = sub === 'all';
+          const debts = await listDebts(db, includeSettled);
+          if (debts.length === 0) {
+            await tg.sendMessage(
+              chatId,
+              [
+                includeSettled
+                  ? 'Chưa có khoản vay/cho vay nào.'
+                  : 'Hiện không có khoản vay/cho vay nào đang mở.',
+                '',
+                'Thêm mới bằng cú pháp:',
+                '<code>/debt add &lt;LENT|BORROWED&gt; | &lt;tên_người&gt; | &lt;số_tiền&gt; | &lt;ví&gt; [| &lt;ghi_chú&gt;] [| &lt;hạn_trả&gt;]</code>',
+                'Ví dụ: <code>/debt add LENT | Minh | 500k | VCB | Ứng tiền ăn</code>',
+              ].join('\n'),
+            );
+            return;
+          }
+
+          const lentOpen = debts.filter((d) => d.status === 'OPEN' && d.direction === 'LENT');
+          const borrowedOpen = debts.filter(
+            (d) => d.status === 'OPEN' && d.direction === 'BORROWED',
+          );
+          const totalLent = lentOpen.reduce((s, d) => s + d.amount, 0);
+          const totalBorrowed = borrowedOpen.reduce((s, d) => s + d.amount, 0);
+
+          const lines: string[] = [
+            includeSettled
+              ? '<b>Toàn bộ sổ Vay / Cho vay:</b>'
+              : '<b>Khoản Vay / Cho vay đang mở:</b>',
+            '',
+            ...debts.map((d) => {
+              const dirLabel = d.direction === 'LENT' ? 'Cho vay' : 'Đang vay';
+              const statusTag = d.status === 'SETTLED' ? ' [Đã tất toán]' : '';
+              const duePart = d.dueDate ? ` | Hạn: ${formatDisplayDate(d.dueDate)}` : '';
+              const notePart = d.note ? ` — ${escapeHtml(d.note)}` : '';
+              return `• <code>${d.id.slice(0, 8)}</code> | <b>${dirLabel}</b> ${escapeHtml(d.person)}: <b>${formatVnd(d.amount)}</b> (${escapeHtml(d.walletName)}${duePart})${notePart}${statusTag}`;
+            }),
+          ];
+
+          if (totalLent > 0 || totalBorrowed > 0) {
+            lines.push('');
+            if (totalLent > 0) lines.push(`• Tổng đang cho vay: <code>${formatVnd(totalLent)}</code>`);
+            if (totalBorrowed > 0) lines.push(`• Tổng đang đi vay: <code>${formatVnd(totalBorrowed)}</code>`);
+          }
+
+          lines.push(
+            '',
+            '<i>Lệnh: /debt add ..., /debt settle &lt;mã&gt;, /debt delete &lt;mã&gt;, /debt all</i>',
+          );
+
+          const openDebts = debts.filter((d) => d.status === 'OPEN').slice(0, 10);
+          const buttons = openDebts.map((d) => ({
+            text: `Đã trả: ${d.person} (${formatVnd(d.amount)})`,
+            callback_data: `ds:${d.id}`,
+          }));
+          const rows: Array<Array<{ text: string; callback_data: string }>> = [];
+          for (let i = 0; i < buttons.length; i += 2) {
+            rows.push(buttons.slice(i, i + 2));
+          }
+
+          await tg.sendMessage(
+            chatId,
+            lines.join('\n'),
+            rows.length > 0 ? { inlineKeyboard: rows } : undefined,
+          );
+          return;
+        }
+
+        if (sub === 'add') {
+          const parts = subArgs.split('|').map((p) => p.trim());
+          if (parts.length < 4) {
+            await tg.sendMessage(
+              chatId,
+              'Cú pháp: <code>/debt add &lt;LENT|BORROWED&gt; | &lt;tên_người&gt; | &lt;số_tiền&gt; | &lt;ví&gt; [| &lt;ghi_chú&gt;] [| &lt;hạn_trả&gt;]</code>\nVí dụ: <code>/debt add LENT | Minh | 500k | VCB | Ứng tiền ăn</code>',
+            );
+            return;
+          }
+
+          const amount = parseVietnameseAmount(parts[2]!);
+          if (amount === null || amount <= 0) {
+            throw new AppError('VALIDATION_ERROR', `Không hiểu số tiền "${parts[2]}".`);
+          }
+
+          const wallet = await findWalletByName(db, parts[3]!);
+          if (!wallet) {
+            throw new AppError('NOT_FOUND', `Không tìm thấy ví "${parts[3]}".`);
+          }
+
+          let note = '';
+          let dueDate: string | undefined;
+          for (const extra of parts.slice(4)) {
+            if (!extra) continue;
+            const parsedDate = parseFlexibleDate(extra, today);
+            if (parsedDate && !dueDate) {
+              dueDate = parsedDate;
+            } else {
+              note = note ? `${note} | ${extra}` : extra;
+            }
+          }
+
+          const created = await createDebt(db, {
+            direction: parts[0]!,
+            person: parts[1]!,
+            amount,
+            walletId: wallet.id,
+            note,
+            dueDate,
+          });
+
+          const dirLabel = created.direction === 'LENT' ? 'Cho vay / Ứng trước' : 'Đi vay';
+          await tg.sendMessage(
+            chatId,
+            `<b>Đã ghi sổ ${dirLabel}</b> (<code>${created.id.slice(0, 8)}</code>)\n` +
+              `• Đối tượng: <b>${escapeHtml(created.person)}</b>\n` +
+              `• Số tiền: <b>${formatVnd(created.amount)}</b> (${escapeHtml(created.walletName)})\n` +
+              (created.dueDate ? `• Hạn trả: <code>${formatDisplayDate(created.dueDate)}</code>\n` : '') +
+              (created.note ? `• Ghi chú: ${escapeHtml(created.note)}` : ''),
+          );
+          return;
+        }
+
+        if (sub === 'settle') {
+          if (!subArgs) {
+            await tg.sendMessage(chatId, 'Cú pháp: <code>/debt settle &lt;mã_ngắn&gt;</code>');
+            return;
+          }
+          const debt = await findDebtByShortId(db, subArgs);
+          if (!debt) {
+            throw new AppError('NOT_FOUND', `Không tìm thấy khoản vay/nợ "${subArgs}".`);
+          }
+          const { transaction } = await settleDebt(db, debt.id, today);
+          await tg.sendMessage(
+            chatId,
+            `<b>Đã tất toán khoản ${debt.direction === 'LENT' ? 'cho vay' : 'đi vay'} với ${escapeHtml(debt.person)}</b>\n` +
+              `• Đã tự ghi giao dịch ${transaction.type} <b>${formatVnd(transaction.amount)}</b> (<code>${transaction.id.slice(0, 8)}</code>) vào ví <b>${escapeHtml(debt.walletName)}</b>.`,
+          );
+          return;
+        }
+
+        if (sub === 'delete') {
+          if (!subArgs) {
+            await tg.sendMessage(chatId, 'Cú pháp: <code>/debt delete &lt;mã_ngắn&gt;</code>');
+            return;
+          }
+          const debt = await findDebtByShortId(db, subArgs);
+          if (!debt) {
+            throw new AppError('NOT_FOUND', `Không tìm thấy khoản vay/nợ "${subArgs}".`);
+          }
+          await deleteDebt(db, debt.id);
+          await tg.sendMessage(
+            chatId,
+            `Đã xóa khoản vay/nợ với <b>${escapeHtml(debt.person)}</b> (${formatVnd(debt.amount)}).`,
+          );
+          return;
+        }
+
+        await tg.sendMessage(
+          chatId,
+          'Lệnh con không hợp lệ. Dùng: <code>/debt</code>, <code>/debt all</code>, <code>/debt add ...</code>, <code>/debt settle &lt;mã&gt;</code>, hoặc <code>/debt delete &lt;mã&gt;</code>.',
+        );
+        return;
+      }
+
       default: {
         await tg.sendMessage(
           chatId,
@@ -1147,7 +1363,10 @@ async function renderDayReport(
   if (txs.length > 0) {
     sections.push(
       '',
-      formatTransactionList(`Chi tiết giao dịch ngày ${targetDate} (${txs.length}):`, txs),
+      formatTransactionList(
+        `Chi tiết giao dịch ngày ${formatDisplayDate(targetDate)} (${txs.length}):`,
+        txs,
+      ),
     );
   }
   return sections.join('\n');
@@ -1168,7 +1387,7 @@ function formatTransactionList(
           ? `${escapeHtml(t.walletName)} → ${escapeHtml(t.toWalletName)}`
           : `${escapeHtml(t.categoryName)} (${escapeHtml(t.walletName)})`;
       const notePart = t.note ? ` — ${escapeHtml(t.note)}` : '';
-      return `• <code>${shortId}</code> | ${t.date} | <b>${sign}${formatVnd(t.amount)}</b>\n  ${detail}${notePart}`;
+      return `• <code>${shortId}</code> | ${formatDisplayDate(t.date)} | <b>${sign}${formatVnd(t.amount)}</b>\n  ${detail}${notePart}`;
     }),
   ];
   return lines.join('\n');

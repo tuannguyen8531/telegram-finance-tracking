@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { timingSafeEqual } from '../src/utils/crypto';
 import { parseCsvRows, parseTransactionsCsv } from '../src/utils/csv';
 import {
+  formatDisplayDate,
+  formatDisplayMonth,
   isValidCalendarDate,
   isValidMonth,
   parseFlexibleDate,
@@ -82,6 +84,9 @@ describe('datetime helpers', () => {
     expect(parseFlexibleMonth('tháng trước', '2026-01')).toBe('2025-12');
     expect(parseFlexibleMonth('2026-12', '2026-12')).toBe('2026-12');
     expect(parseFlexibleMonth('13/2026', '2026-12')).toBeNull();
+
+    expect(formatDisplayDate('2026-12-05')).toBe('05/12/2026');
+    expect(formatDisplayMonth('2026-12')).toBe('12/2026');
   });
 });
 
