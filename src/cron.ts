@@ -5,7 +5,12 @@ import { getSetting, getTimezone, setSetting } from './db/settings';
 import { getPeriodSummary, listTransactions } from './db/transactions';
 import { TelegramClient } from './telegram/client';
 import type { AppEnv } from './types';
-import { shiftDays, todayInTimezone } from './utils/datetime';
+import {
+  formatDisplayDate,
+  formatDisplayMonth,
+  shiftDays,
+  todayInTimezone,
+} from './utils/datetime';
 import { buildCsv, escapeHtml, formatVnd } from './utils/format';
 
 function getPreviousMonth(yyyyMm: string): string {
@@ -30,7 +35,7 @@ export async function runDailyCron(env: AppEnv, overrideToday?: string): Promise
     const lines: string[] = [];
 
     if (created.length > 0) {
-      lines.push(`<b>Giao dịch định kỳ tự động (${today}):</b>`);
+      lines.push(`<b>Giao dịch định kỳ tự động (${formatDisplayDate(today)}):</b>`);
       for (const { rule, transaction } of created) {
         const sign =
           transaction.type === 'INCOME' ? '+' : transaction.type === 'EXPENSE' ? '-' : '⇄';
@@ -60,7 +65,7 @@ export async function runDailyCron(env: AppEnv, overrideToday?: string): Promise
           )
           .map((b) => {
             const label = b.status === 'EXCEEDED' ? 'VƯỢT HẠN MỨC' : 'ĐẠT HẠN MỨC';
-            return `• Cảnh báo ngân sách <b>${escapeHtml(b.categoryName)}</b> (${currentMonth}): ${label} (${b.percentUsed}% — ${formatVnd(b.spent)}/${formatVnd(b.amount)})`;
+            return `• Cảnh báo ngân sách <b>${escapeHtml(b.categoryName)}</b> (${formatDisplayMonth(currentMonth)}): ${label} (${b.percentUsed}% — ${formatVnd(b.spent)}/${formatVnd(b.amount)})`;
           });
         if (warnings.length > 0) {
           lines.push('', ...warnings);
@@ -91,7 +96,7 @@ export async function runDailyCron(env: AppEnv, overrideToday?: string): Promise
       if (txs.length > 0) {
         const summary = await getPeriodSummary(env.DB, { month: prevMonth });
         const summaryLines = [
-          `<b>Tổng kết &amp; Sao lưu tự động tháng ${prevMonth}</b>`,
+          `<b>Tổng kết &amp; Sao lưu tự động tháng ${formatDisplayMonth(prevMonth)}</b>`,
           '',
           `• Tổng thu: <b>${formatVnd(summary.totalIncome)}</b>`,
           `• Tổng chi: <b>${formatVnd(summary.totalExpense)}</b>`,
@@ -140,7 +145,7 @@ export async function runDailyCron(env: AppEnv, overrideToday?: string): Promise
           chatId,
           `finance-backup-${prevMonth}.csv`,
           csv,
-          `Sao lưu tự động tháng ${prevMonth} (${txs.length} giao dịch)`,
+          `Sao lưu tự động tháng ${formatDisplayMonth(prevMonth)} (${txs.length} giao dịch)`,
         );
       }
 
@@ -181,7 +186,7 @@ export async function runEveningCron(env: AppEnv, overrideToday?: string): Promi
   if (todayTxs.length === 0) {
     await tg.sendMessage(
       chatId,
-      `<b>Nhắc ghi sổ cuối ngày (${today}):</b>\nHôm nay chưa có giao dịch nào được ghi nhận. Nếu có phát sinh thu/chi, bạn có thể nhắn nhanh, gửi ảnh hóa đơn hoặc tin nhắn thoại nhé.`,
+      `<b>Nhắc ghi sổ cuối ngày (${formatDisplayDate(today)}):</b>\nHôm nay chưa có giao dịch nào được ghi nhận. Nếu có phát sinh thu/chi, bạn có thể nhắn nhanh, gửi ảnh hóa đơn hoặc tin nhắn thoại nhé.`,
     );
   }
 
@@ -210,7 +215,7 @@ export async function runEveningCron(env: AppEnv, overrideToday?: string): Promi
             : `giảm ${formatVnd(Math.abs(diff))} so với tuần trước`;
 
     const lines: string[] = [
-      `<b>Tổng kết tuần (${weekStart} → ${today})</b>`,
+      `<b>Tổng kết tuần (${formatDisplayDate(weekStart)} → ${formatDisplayDate(today)})</b>`,
       '',
       `• Thu nhập: <code>+${formatVnd(thisWeek.totalIncome)}</code>`,
       `• Chi tiêu: <code>-${formatVnd(thisWeek.totalExpense)}</code> (${diffText})`,
@@ -230,7 +235,10 @@ export async function runEveningCron(env: AppEnv, overrideToday?: string): Promi
 
     const earlyWarnings = budgets.filter((b) => b.percentUsed >= 80);
     if (earlyWarnings.length > 0) {
-      lines.push('', `<b>Cảnh báo ngân sách tháng ${currentMonth} (≥ 80%):</b>`);
+      lines.push(
+        '',
+        `<b>Cảnh báo ngân sách tháng ${formatDisplayMonth(currentMonth)} (≥ 80%):</b>`,
+      );
       for (const b of earlyWarnings) {
         lines.push(
           `• <b>${escapeHtml(b.categoryName)}</b>: ${b.percentUsed}% (${formatVnd(b.spent)}/${formatVnd(b.amount)})`,

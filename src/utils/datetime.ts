@@ -120,3 +120,23 @@ export function parseFlexibleMonth(raw: string, currentMonth: string): string | 
 
   return null;
 }
+
+/**
+ * Formats an ISO date (YYYY-MM-DD) for Vietnamese Telegram display as DD/MM/YYYY.
+ */
+export function formatDisplayDate(isoDate: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) {
+    return isoDate;
+  }
+  return `${isoDate.slice(8, 10)}/${isoDate.slice(5, 7)}/${isoDate.slice(0, 4)}`;
+}
+
+/**
+ * Formats an ISO month (YYYY-MM) for Vietnamese Telegram display as MM/YYYY.
+ */
+export function formatDisplayMonth(isoMonth: string): string {
+  if (!/^\d{4}-\d{2}$/.test(isoMonth)) {
+    return isoMonth;
+  }
+  return `${isoMonth.slice(5, 7)}/${isoMonth.slice(0, 4)}`;
+}

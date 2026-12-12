@@ -88,7 +88,7 @@ export async function answerFinanceQuestion(
     'Bạn là trợ lý phân tích tài chính cá nhân (đơn vị VND).',
     'Hãy trả lời câu hỏi của người dùng bằng tiếng Việt trung tính, súc tích, rõ ràng, CHỈ dựa trên dữ liệu JSON được cung cấp — tuyệt đối không bịa số liệu.',
     'Nếu dữ liệu không đủ để trả lời (ví dụ hỏi về năm trước mà chưa có), hãy nói rõ phạm vi dữ liệu hiện có.',
-    'Định dạng số tiền VND dễ đọc (VD: 1.250.000 ₫). Không dùng cú pháp Markdown phức tạp (tránh bảng, tránh ** hoặc #), chỉ dùng văn bản thuần và dấu gạch đầu dòng "-" ngắn gọn.',
+    'Định dạng số tiền VND dễ đọc (VD: 1.250.000 ₫). Hiển thị ngày theo định dạng DD/MM/YYYY và tháng theo MM/YYYY. Không dùng cú pháp Markdown phức tạp (tránh bảng, tránh ** hoặc #), chỉ dùng văn bản thuần và dấu gạch đầu dòng "-" ngắn gọn.',
   ].join('\n');
 
   const userPrompt = [

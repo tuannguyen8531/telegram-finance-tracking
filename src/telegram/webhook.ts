@@ -30,7 +30,7 @@ import type {
 } from '../types';
 import { newId } from '../utils/crypto';
 import { parseTransactionsCsv } from '../utils/csv';
-import { todayInTimezone } from '../utils/datetime';
+import { formatDisplayDate, formatDisplayMonth, todayInTimezone } from '../utils/datetime';
 import { escapeHtml, formatVnd } from '../utils/format';
 import { type InlineKeyboardButton, TelegramClient } from './client';
 import { handleSlashCommand } from './commands';
@@ -126,7 +126,7 @@ function formatSingleDraftPreview(draft: ParsedTransactionDraft): string {
     `<b>Xác nhận giao dịch (${typeLabel}):</b>`,
     '',
     `• Số tiền: <b>${formatVnd(draft.amount)}</b>`,
-    `• Ngày: <code>${draft.date}</code>`,
+    `• Ngày: <code>${formatDisplayDate(draft.date)}</code>`,
   ];
 
   if (draft.type === 'TRANSFER') {
@@ -163,7 +163,7 @@ function formatBatchDraftPreview(drafts: ParsedTransactionDraft[]): string {
           ? `${escapeHtml(d.walletName)} → ${escapeHtml(d.toWalletName)}`
           : `${escapeHtml(d.categoryName)} (${escapeHtml(d.walletName)})`;
       const notePart = d.note ? ` — ${escapeHtml(d.note)}` : '';
-      return `${idx + 1}. ${d.date} | <b>${sign}${formatVnd(d.amount)}</b> | ${detail}${notePart}`;
+      return `${idx + 1}. ${formatDisplayDate(d.date)} | <b>${sign}${formatVnd(d.amount)}</b> | ${detail}${notePart}`;
     }),
     '',
     `Tổng giá trị: <b>${formatVnd(totalAmount)}</b>`,
@@ -548,7 +548,7 @@ export async function handleTelegramUpdate(
               const label =
                 b.status === 'EXCEEDED' ? 'VƯỢT HẠN MỨC' : 'ĐẠT HẠN MỨC';
               budgetWarnings.push(
-                `• Cảnh báo ngân sách <b>${escapeHtml(b.categoryName)}</b> (${month}): ${label} (${b.percentUsed}% — ${formatVnd(b.spent)}/${formatVnd(b.amount)})`,
+                `• Cảnh báo ngân sách <b>${escapeHtml(b.categoryName)}</b> (${formatDisplayMonth(month)}): ${label} (${b.percentUsed}% — ${formatVnd(b.spent)}/${formatVnd(b.amount)})`,
               );
             }
           }
@@ -559,7 +559,7 @@ export async function handleTelegramUpdate(
           saved.length === 1 && saved[0] && drafts[0]
             ? [
                 `<b>Đã lưu giao dịch</b> (<code>${saved[0].id.slice(0, 8)}</code>)`,
-                `• ${saved[0].date} | <b>${formatVnd(saved[0].amount)}</b> (${saved[0].type})`,
+                `• ${formatDisplayDate(saved[0].date)} | <b>${formatVnd(saved[0].amount)}</b> (${saved[0].type})`,
                 saved[0].type === 'TRANSFER'
                   ? `• ${escapeHtml(drafts[0].walletName)} → ${escapeHtml(drafts[0].toWalletName)}`
                   : `• ${escapeHtml(drafts[0].categoryName)} — ${escapeHtml(drafts[0].walletName)}`,
@@ -574,7 +574,7 @@ export async function handleTelegramUpdate(
                     tx.type === 'TRANSFER'
                       ? `${escapeHtml(d?.walletName ?? '')} → ${escapeHtml(d?.toWalletName ?? '')}`
                       : `${escapeHtml(d?.categoryName ?? '')} (${escapeHtml(d?.walletName ?? '')})`;
-                  return `• <code>${tx.id.slice(0, 8)}</code> | ${tx.date} | <b>${sign}${formatVnd(tx.amount)}</b> | ${label}`;
+                  return `• <code>${tx.id.slice(0, 8)}</code> | ${formatDisplayDate(tx.date)} | <b>${sign}${formatVnd(tx.amount)}</b> | ${label}`;
                 }),
                 ...(saved.length > MAX_SAVED_LINES
                   ? [`<i>... và ${saved.length - MAX_SAVED_LINES} giao dịch khác.</i>`]
@@ -803,7 +803,7 @@ export async function handleTelegramUpdate(
       `• Tổng giá trị: <b>${formatVnd(totalAmount)}</b>`,
       ...parsed.drafts.slice(0, 5).map((d, idx) => {
         const sign = d.type === 'INCOME' ? '+' : d.type === 'EXPENSE' ? '-' : '⇄';
-        return `${idx + 1}. ${d.date} | <b>${sign}${formatVnd(d.amount)}</b> | ${escapeHtml(d.walletName)}${d.note ? ` — ${escapeHtml(d.note)}` : ''}`;
+        return `${idx + 1}. ${formatDisplayDate(d.date)} | <b>${sign}${formatVnd(d.amount)}</b> | ${escapeHtml(d.walletName)}${d.note ? ` — ${escapeHtml(d.note)}` : ''}`;
       }),
       ...(parsed.drafts.length > 5
         ? [`<i>... và ${parsed.drafts.length - 5} giao dịch khác.</i>`]
