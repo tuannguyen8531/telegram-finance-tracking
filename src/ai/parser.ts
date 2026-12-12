@@ -442,3 +442,304 @@ export async function parseTransactionMessage(
   const drafts = await parseTransactionMessages(ai, text, wallets, categories, today);
   return drafts[0] ?? null;
 }
+
+/**
+ * Converts binary image bytes into a base64 data URI using chunked conversion
+ * to stay fast and avoid call-stack limits on Cloudflare Workers.
+ */
+export function bytesToDataUrl(bytes: Uint8Array, mimeType = 'image/jpeg'): string {
+  const CHUNK_SIZE = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += CHUNK_SIZE) {
+    const chunk = bytes.subarray(i, i + CHUNK_SIZE);
+    binary += String.fromCharCode(...chunk);
+  }
+  return `data:${mimeType};base64,${btoa(binary)}`;
+}
+
+/**
+ * Uses Cloudflare Workers AI Vision (Gemma 4) to extract 1 or more Vietnamese
+ * financial transactions from a receipt or bank transfer screenshot.
+ */
+export async function parseTransactionImage(
+  ai: Ai,
+  imageDataUrl: string,
+  caption: string,
+  wallets: Wallet[],
+  categories: Category[],
+  today: string,
+): Promise<ParsedTransactionDraft[]> {
+  const defaultWallet = wallets[0];
+  if (!defaultWallet) {
+    return [];
+  }
+
+  const walletList = wallets.map((w) => w.name).join(', ');
+  const incomeCats = categories
+    .filter((c) => c.type === 'INCOME')
+    .map((c) => c.name)
+    .join(', ');
+  const expenseCats = categories
+    .filter((c) => c.type === 'EXPENSE')
+    .map((c) => c.name)
+    .join(', ');
+
+  const systemPrompt = [
+    'Bạn là bộ phân tích hóa đơn và biên lai chuyển khoản tài chính cá nhân (đơn vị VND).',
+    'Hãy đọc ảnh (hóa đơn bán lẻ, hóa đơn ăn uống, siêu thị, biên lai chuyển khoản ngân hàng hoặc ví điện tử) và trích xuất thành ĐÚNG MỘT MẢNG JSON thuần (không markdown, không giải thích).',
+    `Hôm nay là ${today} (múi giờ Asia/Ho_Chi_Minh). Không trả ngày tương lai; nếu không thấy ngày rõ ràng trên ảnh hoặc ngày lớn hơn hôm nay thì dùng "${today}".`,
+    `Danh sách ví hiện có: [${walletList}]. Ví mặc định nếu không xác định được: "${defaultWallet.name}".`,
+    `Danh mục INCOME: [${incomeCats}].`,
+    `Danh mục EXPENSE: [${expenseCats}].`,
+    'Quy tắc trích xuất:',
+    '- Với hóa đơn mua hàng / ăn uống / siêu thị: chỉ trả 1 giao dịch với TỔNG SỐ TIỀN CUỐI CÙNG PHẢI THANH TOÁN (Tổng cộng / Thành tiền / Total / Grand Total). KHÔNG lấy tiền khách đưa, tiền thừa, và không tách từng món lẻ trừ khi ghi chú người dùng yêu cầu.',
+    '- Với ảnh chuyển khoản / ví điện tử: xác định đúng EXPENSE (chuyển tiền đi / thanh toán), INCOME (nhận tiền / biến động số dư dương), hoặc TRANSFER (chỉ khi chuyển giữa 2 ví có trong danh sách ví).',
+    '- Quy đổi số tiền VND sang số nguyên dương (ví dụ: 125.000 đ -> 125000).',
+    '- Ghi chú (note) viết ngắn gọn bằng tiếng Việt (tên cửa hàng/dịch vụ hoặc nội dung chuyển khoản). Nếu người dùng có ghi chú kèm ảnh, ưu tiên thông tin ví/danh mục/ghi chú của người dùng.',
+    'Mỗi phần tử trong mảng JSON có dạng:',
+    '{"type":"EXPENSE"|"INCOME"|"TRANSFER","amount":number,"date":"YYYY-MM-DD","walletName":string,"toWalletName":string,"categoryName":string,"note":string}',
+    'Nếu ảnh KHÔNG chứa giao dịch tài chính nào hoặc quá mờ không đọc được số tiền, trả về [].',
+  ].join('\n');
+
+  const trimmedCaption = caption.trim();
+  const userText = trimmedCaption
+    ? `Trích xuất giao dịch tài chính từ ảnh này. Ghi chú kèm theo của người dùng: "${trimmedCaption}"`
+    : 'Trích xuất giao dịch tài chính từ ảnh hóa đơn/biên lai này.';
+
+  try {
+    const response = await ai.run(AI_MODEL, {
+      messages: [
+        { role: 'system', content: systemPrompt },
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: userText },
+            { type: 'image_url', image_url: { url: imageDataUrl } },
+          ],
+        },
+      ],
+      temperature: 0.1,
+      max_tokens: 768,
+      chat_template_kwargs: {
+        enable_thinking: false,
+      },
+    });
+
+    const rawText = extractAiText(response);
+    const items = extractRawItems(rawText);
+    const drafts: ParsedTransactionDraft[] = [];
+
+    for (const item of items) {
+      const normalized = normalizeAiDraft(
+        item,
+        trimmedCaption || 'Hóa đơn từ ảnh',
+        wallets,
+        categories,
+        defaultWallet,
+        today,
+      );
+      if (normalized) {
+        if (normalized.date > today) {
+          normalized.date = today;
+        }
+        drafts.push(normalized);
+      }
+      if (drafts.length >= MAX_BATCH_DRAFTS) {
+        break;
+      }
+    }
+
+    if (drafts.length > 0) {
+      return drafts;
+    }
+  } catch (err) {
+    console.warn(
+      JSON.stringify({
+        event: 'workers_ai_vision_parse_failed',
+        reason: err instanceof Error ? err.message : 'unknown',
+      }),
+    );
+  }
+
+  if (trimmedCaption) {
+    return fallbackParseTransactions(trimmedCaption, wallets, categories, today);
+  }
+
+  return [];
+}
+
+function fallbackEditSingleDraft(
+  draft: ParsedTransactionDraft,
+  instruction: string,
+  wallets: Wallet[],
+  categories: Category[],
+  today: string,
+): ParsedTransactionDraft | null {
+  const updated: ParsedTransactionDraft = { ...draft };
+  let changed = false;
+
+  const tokens = instruction.trim().split(/\s+/);
+  for (const token of tokens) {
+    if (/^\d{1,2}\/\d{1,2}(\/\d{2,4})?$/.test(token) || /^\d{4}-\d{2}-\d{2}$/.test(token)) {
+      continue;
+    }
+    const parsedAmount = parseVietnameseAmount(token);
+    if (parsedAmount !== null && Math.abs(parsedAmount) > 0) {
+      updated.amount = Math.abs(parsedAmount);
+      changed = true;
+      break;
+    }
+  }
+
+  if (hasDateHint(instruction)) {
+    const inferredDate = inferRelativeDate(instruction, today);
+    updated.date = inferredDate > today ? today : inferredDate;
+    changed = true;
+  }
+
+  const norm = normalizeVietnamese(instruction);
+  const matchedWallet = wallets.find((w) => norm.includes(normalizeVietnamese(w.name)));
+  if (matchedWallet) {
+    updated.walletId = matchedWallet.id;
+    updated.walletName = matchedWallet.name;
+    changed = true;
+  }
+
+  if (updated.type !== 'TRANSFER') {
+    const matchedCat = categories.find(
+      (c) => c.type === updated.type && norm.includes(normalizeVietnamese(c.name)),
+    );
+    if (matchedCat) {
+      updated.categoryId = matchedCat.id;
+      updated.categoryName = matchedCat.name;
+      changed = true;
+    }
+  }
+
+  const noteMatch = instruction.match(/(?:ghi\s*ch[uú]|note)\s*[:=]?\s*(.+)$/i);
+  if (noteMatch?.[1]?.trim()) {
+    updated.note = noteMatch[1].trim();
+    changed = true;
+  }
+
+  return changed ? { ...updated, source: 'fallback' } : null;
+}
+
+/**
+ * Applies a natural-language Vietnamese edit instruction (replied to a preview message)
+ * onto the current pending transaction draft(s) using Workers AI with a rule-based fallback.
+ */
+export async function applyDraftEdit(
+  ai: Ai,
+  currentDrafts: ParsedTransactionDraft[],
+  instruction: string,
+  wallets: Wallet[],
+  categories: Category[],
+  today: string,
+): Promise<ParsedTransactionDraft[]> {
+  const defaultWallet = wallets[0];
+  if (!defaultWallet || currentDrafts.length === 0) {
+    return [];
+  }
+
+  const walletList = wallets.map((w) => w.name).join(', ');
+  const incomeCats = categories
+    .filter((c) => c.type === 'INCOME')
+    .map((c) => c.name)
+    .join(', ');
+  const expenseCats = categories
+    .filter((c) => c.type === 'EXPENSE')
+    .map((c) => c.name)
+    .join(', ');
+
+  const currentJson = JSON.stringify(
+    currentDrafts.map((d) => ({
+      type: d.type,
+      amount: d.amount,
+      date: d.date,
+      walletName: d.walletName,
+      toWalletName: d.toWalletName,
+      categoryName: d.categoryName,
+      note: d.note,
+    })),
+  );
+
+  const systemPrompt = [
+    'Bạn là trợ lý chỉnh sửa bản nháp giao dịch tài chính cá nhân (đơn vị VND).',
+    'Người dùng gửi một yêu cầu chỉnh sửa cho danh sách giao dịch nháp hiện tại. Hãy áp dụng ĐÚNG các thay đổi người dùng yêu cầu, GIỮ NGUYÊN toàn bộ các trường không được nhắc tới, và trả về ĐÚNG MỘT MẢNG JSON thuần (không markdown, không giải thích).',
+    `Hôm nay là ${today} (múi giờ Asia/Ho_Chi_Minh). Không trả ngày tương lai.`,
+    `Danh sách ví hiện có: [${walletList}].`,
+    `Danh mục INCOME: [${incomeCats}].`,
+    `Danh mục EXPENSE: [${expenseCats}].`,
+    'Quy đổi tiền VND sang số nguyên dương: "45k" -> 45000, "1.5tr" -> 1500000, "1tr5" -> 1500000.',
+    'Mỗi phần tử trong mảng JSON có dạng:',
+    '{"type":"EXPENSE"|"INCOME"|"TRANSFER","amount":number,"date":"YYYY-MM-DD","walletName":string,"toWalletName":string,"categoryName":string,"note":string}',
+  ].join('\n');
+
+  const userPrompt = [
+    `Bản nháp hiện tại: ${currentJson}`,
+    `Yêu cầu chỉnh sửa của người dùng: ${instruction.trim()}`,
+  ].join('\n');
+
+  try {
+    const response = await ai.run(AI_MODEL, {
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt },
+      ],
+      temperature: 0.1,
+      max_tokens: 768,
+      chat_template_kwargs: {
+        enable_thinking: false,
+      },
+    });
+
+    const rawText = extractAiText(response);
+    const items = extractRawItems(rawText);
+    const drafts: ParsedTransactionDraft[] = [];
+
+    for (const item of items) {
+      const normalized = normalizeAiDraft(
+        item,
+        currentDrafts[0]?.note ?? instruction,
+        wallets,
+        categories,
+        defaultWallet,
+        today,
+      );
+      if (normalized) {
+        if (normalized.date > today) {
+          normalized.date = today;
+        }
+        drafts.push(normalized);
+      }
+      if (drafts.length >= MAX_BATCH_DRAFTS) {
+        break;
+      }
+    }
+
+    if (drafts.length > 0) {
+      return drafts;
+    }
+  } catch (err) {
+    console.warn(
+      JSON.stringify({
+        event: 'workers_ai_edit_fallback',
+        reason: err instanceof Error ? err.message : 'unknown',
+      }),
+    );
+  }
+
+  if (currentDrafts.length === 1 && currentDrafts[0]) {
+    const fallback = fallbackEditSingleDraft(
+      currentDrafts[0],
+      instruction,
+      wallets,
+      categories,
+      today,
+    );
+    return fallback ? [fallback] : [];
+  }
+
+  return [];
+}

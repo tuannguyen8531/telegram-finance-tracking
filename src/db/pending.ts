@@ -32,6 +32,91 @@ export async function createPendingAction<T>(
   return id;
 }
 
+export async function getPendingAction<T>(
+  db: D1Database,
+  id: string,
+  chatId: string,
+): Promise<{ id: string; actionType: string; payload: T } | null> {
+  const row = await db
+    .prepare(
+      `SELECT * FROM telegram_pending_actions
+       WHERE id = ? AND chat_id = ?`,
+    )
+    .bind(id, chatId)
+    .first<PendingRow>();
+
+  if (!row) {
+    return null;
+  }
+
+  if (row.expires_at < nowIso()) {
+    await db
+      .prepare('DELETE FROM telegram_pending_actions WHERE id = ? AND chat_id = ?')
+      .bind(id, chatId)
+      .run();
+    return null;
+  }
+
+  return {
+    id: row.id,
+    actionType: row.action_type,
+    payload: JSON.parse(row.payload_json) as T,
+  };
+}
+
+export async function updatePendingAction<T>(
+  db: D1Database,
+  id: string,
+  chatId: string,
+  payload: T,
+  ttlMinutes = 15,
+): Promise<boolean> {
+  const expiresAt = new Date(Date.now() + ttlMinutes * 60_000).toISOString();
+  const result = await db
+    .prepare(
+      `UPDATE telegram_pending_actions
+       SET payload_json = ?, expires_at = ?
+       WHERE id = ? AND chat_id = ?`,
+    )
+    .bind(JSON.stringify(payload), expiresAt, id, chatId)
+    .run();
+  return (result.meta?.changes ?? 0) > 0;
+}
+
+export async function findPendingActionByMessageId<T extends { previewMessageId?: number }>(
+  db: D1Database,
+  chatId: string,
+  messageId: number,
+): Promise<{ id: string; actionType: string; payload: T } | null> {
+  const now = nowIso();
+  const result = await db
+    .prepare(
+      `SELECT * FROM telegram_pending_actions
+       WHERE chat_id = ? AND expires_at >= ?
+       ORDER BY created_at DESC
+       LIMIT 20`,
+    )
+    .bind(chatId, now)
+    .all<PendingRow>();
+
+  for (const row of result.results ?? []) {
+    try {
+      const parsed = JSON.parse(row.payload_json) as T;
+      if (parsed && parsed.previewMessageId === messageId) {
+        return {
+          id: row.id,
+          actionType: row.action_type,
+          payload: parsed,
+        };
+      }
+    } catch {
+      // Ignore malformed rows
+    }
+  }
+
+  return null;
+}
+
 export async function consumePendingAction<T>(
   db: D1Database,
   id: string,

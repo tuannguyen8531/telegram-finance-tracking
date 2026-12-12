@@ -13,6 +13,8 @@
 - **Nhập 1 hoặc nhiều giao dịch bằng tiếng Việt tự nhiên (Workers AI):**
   - Sử dụng mô hình `@cf/google/gemma-4-26b-a4b-it` (`enable_thinking: false`) kèm bộ phân tích dự phòng (`fallbackParseTransactions`) hỗ trợ cả viết tắt (`45k`, `1.5tr`, `1tr5`) và dấu câu cuối dòng (`"Mua truyện 60k."`).
   - Hỗ trợ nhắn một hoặc nhiều khoản cùng lúc (ví dụ `"sáng ăn phở 45k, trưa cơm 50k, chiều đổ xăng 60k"`) -> hiện xem trước kèm nút **Lưu giao dịch / Lưu tất cả / Hủy** và cảnh báo ngay nếu chạm/vượt ngân sách tháng.
+- **Đọc ảnh hóa đơn / biên lai chuyển khoản (OCR — Workers AI Vision):**
+  - Gửi trực tiếp ảnh chụp hóa đơn hoặc ảnh chụp màn hình chuyển khoản ngân hàng/ví điện tử vào Bot (có thể kèm chú thích như tên ví/ghi chú) -> `@cf/google/gemma-4-26b-a4b-it` tự trích xuất số tiền, ngày, danh mục và hiện nút **Lưu giao dịch / Hủy** như luồng nhắn chữ.
 - **Kỷ luật dữ liệu tài chính chặt chẽ:** Chặn ngày tương lai, chặn ngày trước ngày mở ví (`openedOn`), chặn lưu trữ ví còn số dư khác `0`, chống trùng tên danh mục active cùng loại (chuẩn hóa NFC giữ dấu tiếng Việt), chặn đổi loại danh mục đã phát sinh giao dịch hoặc ngân sách, chống trùng `update_id` và `requestId`.
 - **Bảo mật hai lớp:** Xác thực `X-Telegram-Bot-Api-Secret-Token` bằng `timingSafeEqual` (Web Crypto SHA-256) và khóa quyền truy cập theo `TELEGRAM_ALLOWED_USER_ID` / `TELEGRAM_CHAT_ID`.
 - **Xuất Excel (CSV UTF-8 BOM):** Lệnh `/export [YYYY-MM]` gửi tệp `.csv` có BOM UTF-8 và lớp chống Formula Injection, mở trực tiếp bằng Microsoft Excel hiển thị chuẩn tiếng Việt.
@@ -102,6 +104,7 @@ npm test            # Chạy toàn bộ bộ kiểm thử Vitest (gồm SQLite t
 | Lệnh | Công dụng |
 | --- | --- |
 | `<tin nhắn tự nhiên>` | Workers AI bóc tách 1 hoặc nhiều giao dịch & hiện nút xác nhận |
+| `<ảnh hóa đơn / biên lai>` | Workers AI Vision đọc ảnh hóa đơn/chuyển khoản (hỗ trợ kèm chú thích) & hiện nút xác nhận |
 | `/wallet <tên> <CASH\|BANK\|EWALLET\|OTHER> [số_dư]` | Tạo ví mới |
 | `/wallets` hoặc `/balance` | Xem số dư động của các ví & tổng tài sản |
 | `/wallet_edit <cũ> \| <mới\|-> \| <loại\|-> \| <số_dư\|->` | Sửa tên, loại hoặc số dư ban đầu của ví |

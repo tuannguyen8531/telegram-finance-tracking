@@ -145,8 +145,8 @@ telegram-finance-tracking/
 
 ### Future Enhancements *(Đề xuất cho các giai đoạn sau)*
 - **Phase 2 — Tự động hóa & AI nâng cao trên Bot:**
-  - Giao dịch định kỳ hàng tháng bằng Cloudflare Cron Triggers.
-  - Đọc ảnh chụp hóa đơn (OCR) bằng Workers AI Vision khi gửi ảnh vào Bot.
-  - Import dữ liệu từ CSV sao lưu và mẫu giao dịch nhanh.
+  - [x] Đọc ảnh chụp hóa đơn / biên lai chuyển khoản (OCR) bằng Workers AI Vision (`@cf/google/gemma-4-26b-a4b-it`, hỗ trợ kèm caption & xử lý nền `waitUntil`).
+  - [ ] Giao dịch định kỳ hàng tháng bằng Cloudflare Cron Triggers.
+  - [ ] Import dữ liệu từ CSV sao lưu và mẫu giao dịch nhanh.
 - **Phase 3 — Web Dashboard (tùy chọn khi có nhu cầu):**
   - Bổ sung giao diện Web đọc/ghi chung cơ sở dữ liệu D1 hiện tại (xem biểu đồ xu hướng, quản trị trực quan, xuất `.xlsx` nhiều sheet ngay trên trình duyệt) và bảo vệ bằng Cloudflare Access (Zero Trust).

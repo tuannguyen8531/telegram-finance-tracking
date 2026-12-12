@@ -1,12 +1,20 @@
-import { parseTransactionMessages } from '../ai/parser';
+import {
+  applyDraftEdit,
+  bytesToDataUrl,
+  parseTransactionImage,
+  parseTransactionMessages,
+} from '../ai/parser';
 import { listBudgetsWithUsage } from '../db/budgets';
 import { listCategories } from '../db/categories';
 import {
   consumePendingAction,
   createPendingAction,
   deletePendingAction,
+  findPendingActionByMessageId,
+  getPendingAction,
   pruneExpiredPendingActions,
   tryMarkUpdateProcessed,
+  updatePendingAction,
 } from '../db/pending';
 import { getTimezone } from '../db/settings';
 import { createTransactionsBatch } from '../db/transactions';
@@ -20,8 +28,22 @@ import type {
 import { newId } from '../utils/crypto';
 import { todayInTimezone } from '../utils/datetime';
 import { escapeHtml, formatVnd } from '../utils/format';
-import { TelegramClient } from './client';
+import { type InlineKeyboardButton, TelegramClient } from './client';
 import { handleSlashCommand } from './commands';
+
+export interface TelegramPhotoSize {
+  file_id: string;
+  width: number;
+  height: number;
+  file_size?: number;
+}
+
+export interface TelegramDocument {
+  file_id: string;
+  mime_type?: string;
+  file_name?: string;
+  file_size?: number;
+}
 
 export interface TelegramUpdate {
   update_id: number;
@@ -30,6 +52,12 @@ export interface TelegramUpdate {
     from?: { id: number };
     chat: { id: number };
     text?: string;
+    caption?: string;
+    photo?: TelegramPhotoSize[];
+    document?: TelegramDocument;
+    reply_to_message?: {
+      message_id: number;
+    };
   };
   callback_query?: {
     id: string;
@@ -40,6 +68,34 @@ export interface TelegramUpdate {
     };
     data?: string;
   };
+}
+
+const MAX_PHOTO_DIMENSION = 1280;
+const MAX_PHOTO_BYTES = 2_500_000;
+const MAX_IMAGE_DOCUMENT_BYTES = 4 * 1024 * 1024;
+
+/**
+ * Selects the sharpest Telegram photo variant within safe dimension/size bounds
+ * to keep OCR accurate while staying within Workers Free CPU and Neuron budgets.
+ */
+export function pickBestPhotoFileId(photos: TelegramPhotoSize[]): string | null {
+  if (photos.length === 0) return null;
+
+  const withinBounds = photos.filter(
+    (p) =>
+      Math.max(p.width, p.height) <= MAX_PHOTO_DIMENSION &&
+      (p.file_size === undefined || p.file_size <= MAX_PHOTO_BYTES),
+  );
+
+  if (withinBounds.length > 0) {
+    withinBounds.sort((a, b) => b.width * b.height - a.width * a.height);
+    return withinBounds[0]?.file_id ?? null;
+  }
+
+  const sortedBySize = [...photos].sort(
+    (a, b) => (a.file_size ?? a.width * a.height) - (b.file_size ?? b.width * b.height),
+  );
+  return sortedBySize[0]?.file_id ?? null;
 }
 
 function formatSingleDraftPreview(draft: ParsedTransactionDraft): string {
@@ -69,6 +125,9 @@ function formatSingleDraftPreview(draft: ParsedTransactionDraft): string {
     lines.push(`• Ghi chú: ${escapeHtml(draft.note)}`);
   }
 
+  lines.push('');
+  lines.push('<i>Mẹo: Reply tin nhắn này để sửa nhanh (VD: "55k", "hôm qua", "ghi chú ăn trưa").</i>');
+
   return lines.join('\n');
 }
 
@@ -92,9 +151,50 @@ function formatBatchDraftPreview(drafts: ParsedTransactionDraft[]): string {
     }),
     '',
     `Tổng giá trị: <b>${formatVnd(totalAmount)}</b>`,
+    '',
+    '<i>Mẹo: Reply tin nhắn này để sửa nhanh (VD: "dòng 1 đổi thành 55k", "đổi tất cả sang ví VCB").</i>',
   ];
 
   return lines.join('\n');
+}
+
+export function buildPreviewKeyboard(
+  token: string,
+  drafts: ParsedTransactionDraft[],
+): InlineKeyboardButton[][] {
+  const saveLabel =
+    drafts.length > 1 ? `Lưu tất cả (${drafts.length})` : 'Lưu giao dịch';
+
+  const rows: InlineKeyboardButton[][] = [
+    [
+      { text: saveLabel, callback_data: `confirm:${token}` },
+      { text: 'Hủy', callback_data: `cancel:${token}` },
+    ],
+  ];
+
+  if (drafts.length === 1 && drafts[0]) {
+    if (drafts[0].type === 'TRANSFER') {
+      rows.push([
+        { text: 'Đổi ví nguồn', callback_data: `ew:${token}` },
+        { text: 'Đổi ví đích', callback_data: `etw:${token}` },
+      ]);
+    } else {
+      rows.push([
+        { text: 'Đổi ví', callback_data: `ew:${token}` },
+        { text: 'Đổi danh mục', callback_data: `ec:${token}` },
+      ]);
+    }
+  }
+
+  return rows;
+}
+
+function chunkButtons(buttons: InlineKeyboardButton[], perRow = 2): InlineKeyboardButton[][] {
+  const rows: InlineKeyboardButton[][] = [];
+  for (let i = 0; i < buttons.length; i += perRow) {
+    rows.push(buttons.slice(i, i + perRow));
+  }
+  return rows;
 }
 
 export async function handleTelegramUpdate(
@@ -137,7 +237,7 @@ export async function handleTelegramUpdate(
       return;
     }
 
-    const [action, token] = data.split(':');
+    const [action, token, param] = data.split(':');
     if (!token) {
       await tg.answerCallbackQuery(cb.id, 'Yêu cầu không hợp lệ.');
       return;
@@ -148,6 +248,153 @@ export async function handleTelegramUpdate(
       await tg.answerCallbackQuery(cb.id, 'Đã hủy.');
       await tg.editMessageText(chatId, messageId, 'Đã hủy giao dịch.');
       return;
+    }
+
+    if (action === 'ew' || action === 'etw' || action === 'ec' || action === 'bk') {
+      const pending = await getPendingAction<PendingBatchTransactions>(env.DB, token, chatId);
+      const draft = pending?.payload.drafts[0];
+      if (!pending || !draft) {
+        await tg.answerCallbackQuery(cb.id, 'Yêu cầu đã hết hạn hoặc đã xử lý.');
+        await tg.editMessageText(
+          chatId,
+          messageId,
+          'Yêu cầu xác nhận đã hết hạn hoặc đã được xử lý trước đó.',
+        );
+        return;
+      }
+
+      const drafts = pending.payload.drafts;
+
+      if (action === 'bk') {
+        await tg.answerCallbackQuery(cb.id);
+        await tg.editMessageText(chatId, messageId, formatBatchDraftPreview(drafts), {
+          inlineKeyboard: buildPreviewKeyboard(token, drafts),
+        });
+        return;
+      }
+
+      if (action === 'ew' || action === 'etw') {
+        const wallets = await listWallets(env.DB);
+        const selectAction = action === 'etw' ? 'stw' : 'sw';
+        const buttons: InlineKeyboardButton[] = wallets.map((w, idx) => {
+          const isCurrent =
+            action === 'etw' ? w.id === draft.toWalletId : w.id === draft.walletId;
+          return {
+            text: isCurrent ? `✓ ${w.name}` : w.name,
+            callback_data: `${selectAction}:${token}:${idx}`,
+          };
+        });
+        const label = action === 'etw' ? 'Chọn ví đích mới:' : 'Chọn ví mới:';
+        await tg.answerCallbackQuery(cb.id);
+        await tg.editMessageText(chatId, messageId, `<b>${label}</b>`, {
+          inlineKeyboard: [
+            ...chunkButtons(buttons, 2),
+            [{ text: '← Quay lại', callback_data: `bk:${token}` }],
+          ],
+        });
+        return;
+      }
+
+      if (action === 'ec') {
+        if (draft.type === 'TRANSFER') {
+          await tg.answerCallbackQuery(cb.id, 'Giao dịch chuyển ví không có danh mục.');
+          return;
+        }
+        const categories = await listCategories(env.DB, { type: draft.type });
+        const buttons: InlineKeyboardButton[] = categories.map((cat, idx) => ({
+          text: cat.id === draft.categoryId ? `✓ ${cat.name}` : cat.name,
+          callback_data: `sc:${token}:${idx}`,
+        }));
+        await tg.answerCallbackQuery(cb.id);
+        await tg.editMessageText(chatId, messageId, '<b>Chọn danh mục mới:</b>', {
+          inlineKeyboard: [
+            ...chunkButtons(buttons, 2),
+            [{ text: '← Quay lại', callback_data: `bk:${token}` }],
+          ],
+        });
+        return;
+      }
+    }
+
+    if (action === 'sw' || action === 'stw' || action === 'sc') {
+      const pending = await getPendingAction<PendingBatchTransactions>(env.DB, token, chatId);
+      const draft = pending?.payload.drafts[0];
+      if (!pending || !draft) {
+        await tg.answerCallbackQuery(cb.id, 'Yêu cầu đã hết hạn hoặc đã xử lý.');
+        await tg.editMessageText(
+          chatId,
+          messageId,
+          'Yêu cầu xác nhận đã hết hạn hoặc đã được xử lý trước đó.',
+        );
+        return;
+      }
+
+      const idx = Number(param);
+      const drafts = pending.payload.drafts;
+
+      if (!Number.isInteger(idx) || idx < 0) {
+        await tg.answerCallbackQuery(cb.id, 'Lựa chọn không hợp lệ.');
+        return;
+      }
+
+      if (action === 'sw' || action === 'stw') {
+        const wallets = await listWallets(env.DB);
+        const chosen = wallets[idx];
+        if (!chosen) {
+          await tg.answerCallbackQuery(cb.id, 'Không tìm thấy ví.');
+          return;
+        }
+        if (draft.type === 'TRANSFER') {
+          if (action === 'sw' && chosen.id === draft.toWalletId) {
+            await tg.answerCallbackQuery(cb.id, 'Ví nguồn không được trùng ví đích.');
+            return;
+          }
+          if (action === 'stw' && chosen.id === draft.walletId) {
+            await tg.answerCallbackQuery(cb.id, 'Ví đích không được trùng ví nguồn.');
+            return;
+          }
+        }
+        if (action === 'stw') {
+          draft.toWalletId = chosen.id;
+          draft.toWalletName = chosen.name;
+        } else {
+          draft.walletId = chosen.id;
+          draft.walletName = chosen.name;
+        }
+        await updatePendingAction(env.DB, token, chatId, {
+          ...pending.payload,
+          previewMessageId: messageId,
+        });
+        await tg.answerCallbackQuery(cb.id, `Đã đổi sang ví ${chosen.name}`);
+        await tg.editMessageText(chatId, messageId, formatBatchDraftPreview(drafts), {
+          inlineKeyboard: buildPreviewKeyboard(token, drafts),
+        });
+        return;
+      }
+
+      if (action === 'sc') {
+        if (draft.type === 'TRANSFER') {
+          await tg.answerCallbackQuery(cb.id, 'Giao dịch chuyển ví không có danh mục.');
+          return;
+        }
+        const categories = await listCategories(env.DB, { type: draft.type });
+        const chosen = categories[idx];
+        if (!chosen) {
+          await tg.answerCallbackQuery(cb.id, 'Không tìm thấy danh mục.');
+          return;
+        }
+        draft.categoryId = chosen.id;
+        draft.categoryName = chosen.name;
+        await updatePendingAction(env.DB, token, chatId, {
+          ...pending.payload,
+          previewMessageId: messageId,
+        });
+        await tg.answerCallbackQuery(cb.id, `Đã đổi danh mục: ${chosen.name}`);
+        await tg.editMessageText(chatId, messageId, formatBatchDraftPreview(drafts), {
+          inlineKeyboard: buildPreviewKeyboard(token, drafts),
+        });
+        return;
+      }
     }
 
     if (action === 'confirm') {
@@ -279,9 +526,17 @@ export async function handleTelegramUpdate(
     return;
   }
 
-  // 2. Handle incoming text messages
+  // 2. Handle incoming messages (text, photo, or image document)
   const message = update.message;
-  if (!message || !message.text) {
+  if (!message) {
+    return;
+  }
+
+  const hasPhoto = Array.isArray(message.photo) && message.photo.length > 0;
+  const hasImageDocument = Boolean(message.document?.mime_type?.startsWith('image/'));
+  const hasText = Boolean(message.text);
+
+  if (!hasText && !hasPhoto && !hasImageDocument) {
     return;
   }
 
@@ -293,7 +548,132 @@ export async function handleTelegramUpdate(
     return;
   }
 
-  const text = message.text.trim();
+  // 2a. Handle receipt / bank transfer screenshot (photo or image document)
+  if (hasPhoto || hasImageDocument) {
+    if (
+      !hasPhoto &&
+      message.document?.file_size &&
+      message.document.file_size > MAX_IMAGE_DOCUMENT_BYTES
+    ) {
+      await tg.sendMessage(
+        chatId,
+        'Ảnh quá lớn (tối đa 4MB). Vui lòng gửi ảnh trực tiếp (chế độ nén mặc định) trên Telegram.',
+      );
+      return;
+    }
+
+    const fileId = hasPhoto
+      ? pickBestPhotoFileId(message.photo!)
+      : (message.document?.file_id ?? null);
+
+    if (!fileId) {
+      await tg.sendMessage(chatId, 'Không tìm thấy tệp ảnh hợp lệ để đọc.');
+      return;
+    }
+
+    const [wallets, categories, tz] = await Promise.all([
+      listWallets(env.DB),
+      listCategories(env.DB),
+      getTimezone(env.DB),
+    ]);
+
+    if (wallets.length === 0) {
+      await tg.sendMessage(
+        chatId,
+        'Bạn cần tạo ít nhất một ví trước khi ghi giao dịch.\nVí dụ: <code>/wallet Tiền mặt CASH 500k</code>',
+      );
+      return;
+    }
+
+    const caption = message.caption ?? '';
+    const today = todayInTimezone(tz);
+    const statusMsgId = await tg.sendMessage(chatId, 'Đang đọc thông tin từ ảnh hóa đơn...');
+
+    const replyResult = async (
+      body: string,
+      inlineKeyboard?: Array<Array<{ text: string; callback_data: string }>>,
+    ): Promise<void> => {
+      if (statusMsgId !== null) {
+        await tg.editMessageText(chatId, statusMsgId, body, { inlineKeyboard });
+      } else {
+        await tg.sendMessage(chatId, body, { inlineKeyboard });
+      }
+    };
+
+    // Offload image download + Vision inference so Telegram receives 200 OK immediately
+    ctx.waitUntil(
+      (async () => {
+        try {
+          const downloaded = await tg.downloadFile(fileId, MAX_IMAGE_DOCUMENT_BYTES);
+          if (!downloaded) {
+            await replyResult(
+              'Không thể tải ảnh từ Telegram hoặc ảnh vượt quá giới hạn 4MB. Vui lòng thử gửi lại.',
+            );
+            return;
+          }
+
+          const imageDataUrl = bytesToDataUrl(downloaded.bytes, downloaded.mimeType);
+          const drafts = await parseTransactionImage(
+            env.AI,
+            imageDataUrl,
+            caption,
+            wallets,
+            categories,
+            today,
+          );
+
+          if (drafts.length === 0) {
+            await replyResult(
+              'Chưa nhận diện được giao dịch tài chính từ ảnh này. Bạn có thể chụp rõ hơn phần tổng tiền hoặc gửi kèm chú thích (ví dụ: <code>ăn trưa 50k</code>).',
+            );
+            return;
+          }
+
+          const pendingPayload: PendingBatchTransactions = {
+            drafts: drafts.map((d) => ({ ...d, requestId: newId() })),
+            previewMessageId: statusMsgId ?? undefined,
+          };
+
+          const token = await createPendingAction(
+            env.DB,
+            chatId,
+            'CREATE_TRANSACTION',
+            pendingPayload,
+          );
+          await pruneExpiredPendingActions(env.DB);
+
+          const keyboard = buildPreviewKeyboard(token, drafts);
+          if (statusMsgId !== null) {
+            await tg.editMessageText(chatId, statusMsgId, formatBatchDraftPreview(drafts), {
+              inlineKeyboard: keyboard,
+            });
+          } else {
+            const sentMsgId = await tg.sendMessage(chatId, formatBatchDraftPreview(drafts), {
+              inlineKeyboard: keyboard,
+            });
+            if (sentMsgId !== null) {
+              await updatePendingAction(env.DB, token, chatId, {
+                ...pendingPayload,
+                previewMessageId: sentMsgId,
+              });
+            }
+          }
+        } catch (err) {
+          console.error(
+            JSON.stringify({
+              event: 'telegram_photo_ocr_error',
+              error: err instanceof Error ? err.name : 'UnknownError',
+            }),
+          );
+          await replyResult('Đã xảy ra lỗi khi đọc ảnh hóa đơn. Vui lòng thử lại sau.');
+        }
+      })(),
+    );
+    return;
+  }
+
+  // 2b. Handle incoming text messages
+  const text = (message.text ?? '').trim();
   if (text.startsWith('/')) {
     await handleSlashCommand(env.DB, tg, chatId, text);
     return;
@@ -314,6 +694,50 @@ export async function handleTelegramUpdate(
   }
 
   const today = todayInTimezone(tz);
+
+  // 2c. If user replied to an active preview message, apply their edit instruction to that draft
+  const repliedToId = message.reply_to_message?.message_id;
+  if (repliedToId) {
+    const pending = await findPendingActionByMessageId<PendingBatchTransactions>(
+      env.DB,
+      chatId,
+      repliedToId,
+    );
+    if (pending && pending.payload.drafts.length > 0) {
+      const editedDrafts = await applyDraftEdit(
+        env.AI,
+        pending.payload.drafts,
+        text,
+        wallets,
+        categories,
+        today,
+      );
+
+      if (editedDrafts.length === 0) {
+        await tg.sendMessage(
+          chatId,
+          'Chưa hiểu yêu cầu chỉnh sửa. Bạn có thể nhắn ngắn gọn như: <code>55k</code>, <code>hôm qua</code>, <code>ví VCB</code>, hoặc <code>ghi chú ăn trưa</code>.',
+        );
+        return;
+      }
+
+      const nextPayload: PendingBatchTransactions = {
+        drafts: editedDrafts.map((d, idx) => ({
+          ...d,
+          requestId: pending.payload.drafts[idx]?.requestId ?? newId(),
+        })),
+        previewMessageId: repliedToId,
+      };
+
+      await updatePendingAction(env.DB, pending.id, chatId, nextPayload);
+      await tg.editMessageText(chatId, repliedToId, formatBatchDraftPreview(nextPayload.drafts), {
+        inlineKeyboard: buildPreviewKeyboard(pending.id, nextPayload.drafts),
+      });
+      await tg.sendMessage(chatId, 'Đã cập nhật bản nháp giao dịch ở trên.');
+      return;
+    }
+  }
+
   const drafts = await parseTransactionMessages(env.AI, text, wallets, categories, today);
   if (drafts.length === 0) {
     await tg.sendMessage(
@@ -330,15 +754,13 @@ export async function handleTelegramUpdate(
   const token = await createPendingAction(env.DB, chatId, 'CREATE_TRANSACTION', pendingPayload);
   ctx.waitUntil(pruneExpiredPendingActions(env.DB));
 
-  const saveLabel =
-    drafts.length > 1 ? `Lưu tất cả (${drafts.length})` : 'Lưu giao dịch';
-
-  await tg.sendMessage(chatId, formatBatchDraftPreview(drafts), {
-    inlineKeyboard: [
-      [
-        { text: saveLabel, callback_data: `confirm:${token}` },
-        { text: 'Hủy', callback_data: `cancel:${token}` },
-      ],
-    ],
+  const previewMsgId = await tg.sendMessage(chatId, formatBatchDraftPreview(drafts), {
+    inlineKeyboard: buildPreviewKeyboard(token, drafts),
   });
+  if (previewMsgId !== null) {
+    await updatePendingAction(env.DB, token, chatId, {
+      ...pendingPayload,
+      previewMessageId: previewMsgId,
+    });
+  }
 }

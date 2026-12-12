@@ -47,6 +47,7 @@ function formatHelp(): string {
     '• <code>nhận lương 20tr vào VCB</code>',
     '• <code>chuyển 2tr từ VCB sang Tiền mặt</code>',
     '• <code>sáng ăn phở 45k, trưa cơm 50k, chiều đổ xăng 60k</code>',
+    '• Hoặc gửi trực tiếp <b>ảnh hóa đơn / biên lai chuyển khoản</b> (có thể kèm chú thích)',
     '',
     '<b>2. Quản lý ví:</b>',
     '• <code>/wallet &lt;tên&gt; &lt;CASH|BANK|EWALLET|OTHER&gt; [số_dư]</code>',

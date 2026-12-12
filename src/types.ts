@@ -92,6 +92,7 @@ export interface ParsedTransactionDraft {
 
 export interface PendingBatchTransactions {
   drafts: Array<ParsedTransactionDraft & { requestId: string }>;
+  previewMessageId?: number;
 }
 
 export interface WorkerSecrets {

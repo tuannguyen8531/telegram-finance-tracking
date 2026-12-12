@@ -1,6 +1,13 @@
-import { describe, expect, it } from 'vitest';
-import { fallbackParseTransaction, fallbackParseTransactions } from '../src/ai/parser';
-import type { Category, Wallet } from '../src/types';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  applyDraftEdit,
+  bytesToDataUrl,
+  fallbackParseTransaction,
+  fallbackParseTransactions,
+  parseTransactionImage,
+} from '../src/ai/parser';
+import { buildPreviewKeyboard, pickBestPhotoFileId } from '../src/telegram/webhook';
+import type { Category, ParsedTransactionDraft, Wallet } from '../src/types';
 
 const WALLETS: Wallet[] = [
   {
@@ -111,5 +118,254 @@ describe('fallbackParseTransactions', () => {
     expect(drafts[2]?.amount).toBe(1_500_000);
     expect(drafts[2]?.type).toBe('INCOME');
     expect(drafts[2]?.walletId).toBe('w-vcb');
+  });
+});
+
+describe('bytesToDataUrl', () => {
+  it('encodes binary bytes into a base64 data URI', () => {
+    const bytes = new Uint8Array([72, 101, 108, 108, 111]); // "Hello"
+    expect(bytesToDataUrl(bytes, 'image/png')).toBe('data:image/png;base64,SGVsbG8=');
+  });
+});
+
+describe('parseTransactionImage', () => {
+  it('extracts a receipt transaction from Workers AI Vision response', async () => {
+    const run = vi.fn().mockResolvedValue({
+      choices: [
+        {
+          message: {
+            content: JSON.stringify([
+              {
+                type: 'EXPENSE',
+                amount: 125000,
+                date: '2026-12-11',
+                walletName: 'VCB',
+                toWalletName: '',
+                categoryName: 'Ăn uống',
+                note: 'Highlands Coffee',
+              },
+            ]),
+          },
+        },
+      ],
+    });
+    const mockAi = { run } as unknown as Ai;
+
+    const drafts = await parseTransactionImage(
+      mockAi,
+      'data:image/jpeg;base64,AAAA',
+      'uống cà phê bằng VCB',
+      WALLETS,
+      CATEGORIES,
+      '2026-12-11',
+    );
+
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0]).toMatchObject({
+      type: 'EXPENSE',
+      amount: 125_000,
+      date: '2026-12-11',
+      walletId: 'w-vcb',
+      categoryId: 'c-food',
+      note: 'Highlands Coffee',
+      source: 'ai',
+    });
+  });
+
+  it('clamps future dates misread by OCR back to today', async () => {
+    const mockAi = {
+      run: vi.fn().mockResolvedValue({
+        choices: [
+          {
+            message: {
+              content:
+                '[{"type":"EXPENSE","amount":80000,"date":"2027-01-15","walletName":"Tiền mặt","toWalletName":"","categoryName":"Ăn uống","note":"Bún bò"}]',
+            },
+          },
+        ],
+      }),
+    } as unknown as Ai;
+
+    const drafts = await parseTransactionImage(
+      mockAi,
+      'data:image/jpeg;base64,AAAA',
+      '',
+      WALLETS,
+      CATEGORIES,
+      '2026-12-11',
+    );
+
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0]?.date).toBe('2026-12-11');
+  });
+
+  it('falls back to caption parser if Vision returns empty array', async () => {
+    const mockAi = {
+      run: vi.fn().mockResolvedValue({
+        choices: [{ message: { content: '[]' } }],
+      }),
+    } as unknown as Ai;
+
+    const drafts = await parseTransactionImage(
+      mockAi,
+      'data:image/jpeg;base64,AAAA',
+      'ăn trưa 55k',
+      WALLETS,
+      CATEGORIES,
+      '2026-12-11',
+    );
+
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0]).toMatchObject({
+      type: 'EXPENSE',
+      amount: 55_000,
+      source: 'fallback',
+    });
+  });
+
+  it('returns empty array when Vision returns empty and there is no caption', async () => {
+    const mockAi = {
+      run: vi.fn().mockResolvedValue({
+        choices: [{ message: { content: '[]' } }],
+      }),
+    } as unknown as Ai;
+
+    const drafts = await parseTransactionImage(
+      mockAi,
+      'data:image/jpeg;base64,AAAA',
+      '',
+      WALLETS,
+      CATEGORIES,
+      '2026-12-11',
+    );
+
+    expect(drafts).toEqual([]);
+  });
+});
+
+describe('pickBestPhotoFileId', () => {
+  it('selects the largest variant within 1280px and 2.5MB bounds', () => {
+    const fileId = pickBestPhotoFileId([
+      { file_id: 'small', width: 320, height: 240, file_size: 15_000 },
+      { file_id: 'medium', width: 800, height: 600, file_size: 95_000 },
+      { file_id: 'large', width: 1280, height: 960, file_size: 210_000 },
+      { file_id: 'huge', width: 2560, height: 1920, file_size: 1_800_000 },
+    ]);
+    expect(fileId).toBe('large');
+  });
+
+  it('falls back to smallest photo when all variants exceed bounds', () => {
+    const fileId = pickBestPhotoFileId([
+      { file_id: 'big1', width: 2000, height: 1500, file_size: 3_000_000 },
+      { file_id: 'big2', width: 4000, height: 3000, file_size: 6_000_000 },
+    ]);
+    expect(fileId).toBe('big1');
+  });
+});
+
+describe('applyDraftEdit', () => {
+  const baseDraft: ParsedTransactionDraft = {
+    type: 'EXPENSE',
+    amount: 45_000,
+    date: '2026-12-11',
+    walletId: 'w-cash',
+    walletName: 'Tiền mặt',
+    toWalletId: '',
+    toWalletName: '',
+    categoryId: 'c-food',
+    categoryName: 'Ăn uống',
+    note: 'Ăn phở',
+    source: 'ai',
+  };
+
+  it('applies AI edit while preserving untouched fields', async () => {
+    const mockAi = {
+      run: vi.fn().mockResolvedValue({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify([
+                {
+                  type: 'EXPENSE',
+                  amount: 55000,
+                  date: '2026-12-10',
+                  walletName: 'VCB',
+                  toWalletName: '',
+                  categoryName: 'Ăn uống',
+                  note: 'Ăn phở',
+                },
+              ]),
+            },
+          },
+        ],
+      }),
+    } as unknown as Ai;
+
+    const edited = await applyDraftEdit(
+      mockAi,
+      [baseDraft],
+      'đổi thành 55k hôm qua ví VCB',
+      WALLETS,
+      CATEGORIES,
+      '2026-12-11',
+    );
+
+    expect(edited).toHaveLength(1);
+    expect(edited[0]).toMatchObject({
+      amount: 55_000,
+      date: '2026-12-10',
+      walletId: 'w-vcb',
+      categoryId: 'c-food',
+      note: 'Ăn phở',
+    });
+  });
+
+  it('falls back to deterministic edit when Workers AI fails', async () => {
+    const mockAi = {
+      run: vi.fn().mockRejectedValue(new Error('AI unavailable')),
+    } as unknown as Ai;
+
+    const edited = await applyDraftEdit(
+      mockAi,
+      [baseDraft],
+      '65k hôm qua VCB ghi chú: Bún bò Huế',
+      WALLETS,
+      CATEGORIES,
+      '2026-12-11',
+    );
+
+    expect(edited).toHaveLength(1);
+    expect(edited[0]).toMatchObject({
+      amount: 65_000,
+      date: '2026-12-10',
+      walletId: 'w-vcb',
+      note: 'Bún bò Huế',
+      source: 'fallback',
+    });
+  });
+});
+
+describe('buildPreviewKeyboard', () => {
+  it('shows quick edit wallet & category buttons for single expense draft', () => {
+    const rows = buildPreviewKeyboard('tok123', [
+      {
+        type: 'EXPENSE',
+        amount: 50_000,
+        date: '2026-12-11',
+        walletId: 'w-cash',
+        walletName: 'Tiền mặt',
+        toWalletId: '',
+        toWalletName: '',
+        categoryId: 'c-food',
+        categoryName: 'Ăn uống',
+        note: 'Cơm trưa',
+        source: 'ai',
+      },
+    ]);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.[0]?.callback_data).toBe('confirm:tok123');
+    expect(rows[1]?.[0]?.callback_data).toBe('ew:tok123');
+    expect(rows[1]?.[1]?.callback_data).toBe('ec:tok123');
   });
 });
