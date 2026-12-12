@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { timingSafeEqual } from '../src/utils/crypto';
+import { parseCsvRows, parseTransactionsCsv } from '../src/utils/csv';
 import { isValidCalendarDate, isValidMonth, shiftDays } from '../src/utils/datetime';
 import {
   buildCsv,
@@ -76,5 +77,62 @@ describe('normalizeCategoryNameKey', () => {
   it('normalizes NFC, collapses whitespace, ignores case, and keeps Vietnamese diacritics', () => {
     expect(normalizeCategoryNameKey('  Ăn   Uống ')).toBe('ăn uống');
     expect(normalizeCategoryNameKey('an uong')).not.toBe(normalizeCategoryNameKey('ăn uống'));
+  });
+});
+
+describe('CSV parsing and import', () => {
+  it('parses UTF-8 BOM, quoted fields, and escaped quotes', () => {
+    const raw = '\uFEFFdate,type,amount,note\r\n2026-12-10,EXPENSE,45000,"Ăn phở, ""đặc biệt"""\r\n';
+    const rows = parseCsvRows(raw);
+    expect(rows).toHaveLength(2);
+    expect(rows[1]?.[3]).toBe('Ăn phở, "đặc biệt"');
+  });
+
+  it('validates exported CSV rows and reports invalid rows cleanly', () => {
+    const wallets = [
+      {
+        id: 'w1',
+        name: 'VCB',
+        type: 'BANK' as const,
+        openingBalance: 1_000_000,
+        openedOn: '2026-01-01',
+        isArchived: false,
+        createdAt: '',
+        updatedAt: '',
+      },
+    ];
+    const categories = [
+      {
+        id: 'c1',
+        name: 'Ăn uống',
+        type: 'EXPENSE' as const,
+        icon: '',
+        color: '',
+        sortOrder: 1,
+        isArchived: false,
+        createdAt: '',
+        updatedAt: '',
+      },
+    ];
+
+    const csv = [
+      '\uFEFFid,date,type,amount,wallet,toWallet,category,note',
+      'tx-100,2026-12-10,EXPENSE,45000,VCB,,Ăn uống,\'=Phở sáng',
+      ',2027-01-01,EXPENSE,50000,VCB,,Ăn uống,Future date',
+      ',2026-12-10,EXPENSE,50000,UnknownWallet,,Ăn uống,Bad wallet',
+    ].join('\n');
+
+    const result = parseTransactionsCsv(csv, wallets, categories, '2026-12-11');
+    expect(result.totalRows).toBe(3);
+    expect(result.drafts).toHaveLength(1);
+    expect(result.drafts[0]).toMatchObject({
+      requestId: 'tx-100',
+      date: '2026-12-10',
+      amount: 45_000,
+      walletId: 'w1',
+      categoryId: 'c1',
+      note: '=Phở sáng',
+    });
+    expect(result.errors).toHaveLength(2);
   });
 });

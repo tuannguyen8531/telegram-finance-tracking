@@ -17,7 +17,10 @@
   - Gửi trực tiếp ảnh chụp hóa đơn hoặc ảnh chụp màn hình chuyển khoản ngân hàng/ví điện tử vào Bot (có thể kèm chú thích như tên ví/ghi chú) -> `@cf/google/gemma-4-26b-a4b-it` tự trích xuất số tiền, ngày, danh mục và hiện nút **Lưu giao dịch / Hủy** như luồng nhắn chữ.
 - **Kỷ luật dữ liệu tài chính chặt chẽ:** Chặn ngày tương lai, chặn ngày trước ngày mở ví (`openedOn`), chặn lưu trữ ví còn số dư khác `0`, chống trùng tên danh mục active cùng loại (chuẩn hóa NFC giữ dấu tiếng Việt), chặn đổi loại danh mục đã phát sinh giao dịch hoặc ngân sách, chống trùng `update_id` và `requestId`.
 - **Bảo mật hai lớp:** Xác thực `X-Telegram-Bot-Api-Secret-Token` bằng `timingSafeEqual` (Web Crypto SHA-256) và khóa quyền truy cập theo `TELEGRAM_ALLOWED_USER_ID` / `TELEGRAM_CHAT_ID`.
-- **Xuất Excel (CSV UTF-8 BOM):** Lệnh `/export [YYYY-MM]` gửi tệp `.csv` có BOM UTF-8 và lớp chống Formula Injection, mở trực tiếp bằng Microsoft Excel hiển thị chuẩn tiếng Việt.
+- **Xuất & Nhập Excel (CSV UTF-8 BOM):** Lệnh `/export [YYYY-MM]` gửi tệp `.csv` có BOM UTF-8 và lớp chống Formula Injection; gửi lại tệp `.csv` vào Bot để nhập hàng loạt có xem trước (tối đa 100 dòng/lượt, chống trùng theo `id`).
+- **Tự động hóa & Mẫu nhanh (Phase 2):**
+  - **Giao dịch định kỳ & Sao lưu tự động (Cron Triggers):** Lệnh `/recurring` quản lý các khoản thu/chi/chuyển ví cố định hàng tháng; Cron hàng ngày (`08:00` giờ VN) tự ghi khoản đến hạn và tự gửi báo cáo + tệp CSV sao lưu tháng trước vào đầu tháng.
+  - **Mẫu giao dịch nhanh (`/quick`):** Lưu sẵn các khoản lặp lại hay dùng và bấm nút 1 chạm để mở thẻ xác nhận; mọi thẻ xác nhận đều hỗ trợ nút **Đổi ví / Đổi danh mục** và **Reply để sửa nhanh** trước khi lưu.
 
 ## Khởi chạy cục bộ (Local)
 
@@ -125,3 +128,6 @@ npm test            # Chạy toàn bộ bộ kiểm thử Vitest (gồm SQLite t
 | `/delete <mã_ngắn>` | Xóa mềm giao dịch |
 | `/restore <mã_ngắn>` | Khôi phục giao dịch đã xóa mềm |
 | `/export [YYYY-MM]` | Xuất tệp CSV (UTF-8 BOM, mở đẹp bằng Excel) |
+| `<tệp .csv>` | Nhập hàng loạt giao dịch từ tệp CSV sao lưu (có xem trước & chống trùng) |
+| `/recurring [add\|pause\|resume\|delete\|run]` | Quản lý & chạy giao dịch định kỳ hàng tháng |
+| `/quick [add\|delete]` | Xem mẫu giao dịch nhanh (nút bấm 1 chạm) |

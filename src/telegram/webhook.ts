@@ -17,6 +17,7 @@ import {
   updatePendingAction,
 } from '../db/pending';
 import { getTimezone } from '../db/settings';
+import { findQuickTemplateById } from '../db/templates';
 import { createTransactionsBatch } from '../db/transactions';
 import { listWallets, listWalletsWithBalances } from '../db/wallets';
 import { AppError } from '../errors';
@@ -26,6 +27,7 @@ import type {
   PendingBatchTransactions,
 } from '../types';
 import { newId } from '../utils/crypto';
+import { parseTransactionsCsv } from '../utils/csv';
 import { todayInTimezone } from '../utils/datetime';
 import { escapeHtml, formatVnd } from '../utils/format';
 import { type InlineKeyboardButton, TelegramClient } from './client';
@@ -73,6 +75,7 @@ export interface TelegramUpdate {
 const MAX_PHOTO_DIMENSION = 1280;
 const MAX_PHOTO_BYTES = 2_500_000;
 const MAX_IMAGE_DOCUMENT_BYTES = 4 * 1024 * 1024;
+const MAX_CSV_DOCUMENT_BYTES = 1024 * 1024;
 
 /**
  * Selects the sharpest Telegram photo variant within safe dimension/size bounds
@@ -247,6 +250,52 @@ export async function handleTelegramUpdate(
       await deletePendingAction(env.DB, token, chatId);
       await tg.answerCallbackQuery(cb.id, 'Đã hủy.');
       await tg.editMessageText(chatId, messageId, 'Đã hủy giao dịch.');
+      return;
+    }
+
+    if (action === 'qt') {
+      const tpl = await findQuickTemplateById(env.DB, token);
+      if (!tpl) {
+        await tg.answerCallbackQuery(cb.id, 'Mẫu nhanh không còn tồn tại.');
+        return;
+      }
+
+      const tz = await getTimezone(env.DB);
+      const today = todayInTimezone(tz);
+      const draft: ParsedTransactionDraft & { requestId: string } = {
+        type: tpl.type,
+        amount: tpl.amount,
+        date: today,
+        walletId: tpl.walletId,
+        walletName: tpl.walletName,
+        toWalletId: tpl.toWalletId,
+        toWalletName: tpl.toWalletName,
+        categoryId: tpl.categoryId,
+        categoryName: tpl.categoryName,
+        note: tpl.note || tpl.name,
+        source: 'fallback',
+        requestId: newId(),
+      };
+
+      const pendingPayload: PendingBatchTransactions = { drafts: [draft] };
+      const pendingToken = await createPendingAction(
+        env.DB,
+        chatId,
+        'CREATE_TRANSACTION',
+        pendingPayload,
+      );
+      ctx.waitUntil(pruneExpiredPendingActions(env.DB));
+
+      await tg.answerCallbackQuery(cb.id, `Đã chọn mẫu: ${tpl.name}`);
+      const previewMsgId = await tg.sendMessage(chatId, formatBatchDraftPreview([draft]), {
+        inlineKeyboard: buildPreviewKeyboard(pendingToken, [draft]),
+      });
+      if (previewMsgId !== null) {
+        await updatePendingAction(env.DB, pendingToken, chatId, {
+          ...pendingPayload,
+          previewMessageId: previewMsgId,
+        });
+      }
       return;
     }
 
@@ -474,6 +523,7 @@ export async function handleTelegramUpdate(
           }
         }
 
+        const MAX_SAVED_LINES = 15;
         const savedLines =
           saved.length === 1 && saved[0] && drafts[0]
             ? [
@@ -486,7 +536,7 @@ export async function handleTelegramUpdate(
               ]
             : [
                 `<b>Đã lưu ${saved.length} giao dịch:</b>`,
-                ...saved.map((tx, idx) => {
+                ...saved.slice(0, MAX_SAVED_LINES).map((tx, idx) => {
                   const d = drafts[idx];
                   const sign = tx.type === 'INCOME' ? '+' : tx.type === 'EXPENSE' ? '-' : '⇄';
                   const label =
@@ -495,6 +545,9 @@ export async function handleTelegramUpdate(
                       : `${escapeHtml(d?.categoryName ?? '')} (${escapeHtml(d?.walletName ?? '')})`;
                   return `• <code>${tx.id.slice(0, 8)}</code> | ${tx.date} | <b>${sign}${formatVnd(tx.amount)}</b> | ${label}`;
                 }),
+                ...(saved.length > MAX_SAVED_LINES
+                  ? [`<i>... và ${saved.length - MAX_SAVED_LINES} giao dịch khác.</i>`]
+                  : []),
               ];
 
         const fullMessage = [
@@ -534,9 +587,14 @@ export async function handleTelegramUpdate(
 
   const hasPhoto = Array.isArray(message.photo) && message.photo.length > 0;
   const hasImageDocument = Boolean(message.document?.mime_type?.startsWith('image/'));
+  const hasCsvDocument = Boolean(
+    message.document &&
+      (message.document.mime_type === 'text/csv' ||
+        message.document.file_name?.toLowerCase().endsWith('.csv')),
+  );
   const hasText = Boolean(message.text);
 
-  if (!hasText && !hasPhoto && !hasImageDocument) {
+  if (!hasText && !hasPhoto && !hasImageDocument && !hasCsvDocument) {
     return;
   }
 
@@ -545,6 +603,83 @@ export async function handleTelegramUpdate(
 
   if (senderId !== allowedUserId) {
     await tg.sendMessage(chatId, 'Bot này là sổ chi tiêu cá nhân, không phục vụ tài khoản khác.');
+    return;
+  }
+
+  // 2a-csv. Handle CSV import file upload
+  if (hasCsvDocument && message.document) {
+    if (message.document.file_size && message.document.file_size > MAX_CSV_DOCUMENT_BYTES) {
+      await tg.sendMessage(chatId, 'Tệp CSV quá lớn (tối đa 1MB). Vui lòng tách nhỏ tệp.');
+      return;
+    }
+
+    const [wallets, categories, tz] = await Promise.all([
+      listWallets(env.DB),
+      listCategories(env.DB),
+      getTimezone(env.DB),
+    ]);
+
+    if (wallets.length === 0) {
+      await tg.sendMessage(
+        chatId,
+        'Bạn cần tạo ít nhất một ví trước khi nhập CSV.\nVí dụ: <code>/wallet Tiền mặt CASH 500k</code>',
+      );
+      return;
+    }
+
+    const downloaded = await tg.downloadFile(message.document.file_id, MAX_CSV_DOCUMENT_BYTES);
+    if (!downloaded) {
+      await tg.sendMessage(chatId, 'Không thể tải tệp CSV từ Telegram. Vui lòng thử gửi lại.');
+      return;
+    }
+
+    const csvText = new TextDecoder('utf-8').decode(downloaded.bytes);
+    const today = todayInTimezone(tz);
+    const parsed = parseTransactionsCsv(csvText, wallets, categories, today);
+
+    if (parsed.drafts.length === 0) {
+      const errLines = parsed.errors.slice(0, 6).map((e) => `• ${escapeHtml(e)}`);
+      await tg.sendMessage(
+        chatId,
+        ['<b>Không thể nhập tệp CSV:</b>', '', ...errLines].join('\n'),
+      );
+      return;
+    }
+
+    const pendingPayload: PendingBatchTransactions = { drafts: parsed.drafts };
+    const token = await createPendingAction(env.DB, chatId, 'CREATE_TRANSACTION', pendingPayload);
+    ctx.waitUntil(pruneExpiredPendingActions(env.DB));
+
+    const totalAmount = parsed.drafts.reduce((sum, d) => sum + d.amount, 0);
+    const previewLines = [
+      `<b>Xác nhận nhập CSV (${parsed.drafts.length}/${parsed.totalRows} dòng hợp lệ):</b>`,
+      '',
+      `• Tổng giá trị: <b>${formatVnd(totalAmount)}</b>`,
+      ...parsed.drafts.slice(0, 5).map((d, idx) => {
+        const sign = d.type === 'INCOME' ? '+' : d.type === 'EXPENSE' ? '-' : '⇄';
+        return `${idx + 1}. ${d.date} | <b>${sign}${formatVnd(d.amount)}</b> | ${escapeHtml(d.walletName)}${d.note ? ` — ${escapeHtml(d.note)}` : ''}`;
+      }),
+      ...(parsed.drafts.length > 5
+        ? [`<i>... và ${parsed.drafts.length - 5} giao dịch khác.</i>`]
+        : []),
+    ];
+
+    if (parsed.errors.length > 0) {
+      previewLines.push(
+        '',
+        `<b>Bỏ qua ${parsed.errors.length} dòng lỗi:</b>`,
+        ...parsed.errors.slice(0, 5).map((e) => `• ${escapeHtml(e)}`),
+      );
+    }
+
+    await tg.sendMessage(chatId, previewLines.join('\n'), {
+      inlineKeyboard: [
+        [
+          { text: `Nhập ${parsed.drafts.length} giao dịch`, callback_data: `confirm:${token}` },
+          { text: 'Hủy', callback_data: `cancel:${token}` },
+        ],
+      ],
+    });
     return;
   }
 

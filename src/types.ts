@@ -97,6 +97,25 @@ export interface RecurringRuleDetail extends RecurringRule {
   categoryName: string;
 }
 
+export interface QuickTemplate {
+  id: string;
+  name: string;
+  type: TransactionType;
+  amount: number;
+  walletId: string;
+  toWalletId: string;
+  categoryId: string;
+  note: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface QuickTemplateDetail extends QuickTemplate {
+  walletName: string;
+  toWalletName: string;
+  categoryName: string;
+}
+
 export interface ParsedTransactionDraft {
   type: TransactionType;
   amount: number;

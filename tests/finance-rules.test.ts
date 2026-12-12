@@ -8,6 +8,12 @@ import {
   updateCategory,
 } from '../src/db/categories';
 import {
+  createQuickTemplate,
+  deleteQuickTemplate,
+  findQuickTemplateByShortId,
+  listQuickTemplates,
+} from '../src/db/templates';
+import {
   createRecurringRule,
   deleteRecurringRule,
   effectiveDayOfMonth,
@@ -556,5 +562,35 @@ describe('Finance Business Rules (docs/plan.md)', () => {
 
     await deleteRecurringRule(db, rule.id);
     expect(await listRecurringRules(db)).toHaveLength(0);
+  });
+
+  it('creates, looks up by short id, and deletes quick templates', async () => {
+    const wallet = await createWallet(db, {
+      name: 'Tiền mặt',
+      type: 'CASH',
+      openingBalance: 500_000,
+      openedOn: '2026-01-01',
+    });
+    const categories = await listCategories(db, { type: 'EXPENSE' });
+    const food = categories.find((c) => c.name === 'Ăn uống')!;
+
+    const tpl = await createQuickTemplate(db, {
+      name: 'Cà phê sáng',
+      type: 'EXPENSE',
+      amount: 35_000,
+      walletId: wallet.id,
+      categoryId: food.id,
+      note: 'Cà phê sữa đá',
+    });
+
+    const list = await listQuickTemplates(db);
+    expect(list).toHaveLength(1);
+    expect(list[0]?.name).toBe('Cà phê sáng');
+
+    const found = await findQuickTemplateByShortId(db, tpl.id.slice(0, 8));
+    expect(found?.id).toBe(tpl.id);
+
+    await deleteQuickTemplate(db, tpl.id);
+    expect(await listQuickTemplates(db)).toHaveLength(0);
   });
 });

@@ -13,6 +13,12 @@ import {
   processDueRecurringRules,
   setRecurringRuleActive,
 } from '../db/recurring';
+import {
+  createQuickTemplate,
+  deleteQuickTemplate,
+  findQuickTemplateByShortId,
+  listQuickTemplates,
+} from '../db/templates';
 import { getTimezone } from '../db/settings';
 import {
   findTransactionByShortId,
@@ -79,6 +85,11 @@ function formatHelp(): string {
     '• <code>/edit &lt;mã_ngắn&gt; amount=... date=YYYY-MM-DD note=...</code>',
     '• <code>/delete &lt;mã_ngắn&gt;</code> | <code>/restore &lt;mã_ngắn&gt;</code>',
     '• <code>/export [YYYY-MM]</code> — Xuất tệp CSV (mở đẹp bằng Excel)',
+    '• Gửi tệp <code>.csv</code> vào chat để nhập lại giao dịch hàng loạt',
+    '',
+    '<b>6. Tự động hóa &amp; Mẫu nhanh:</b>',
+    '• <code>/recurring</code> — Quản lý giao dịch định kỳ hàng tháng',
+    '• <code>/quick</code> — Mẫu giao dịch nhanh (ghi 1 chạm)',
   ].join('\n');
 }
 
@@ -798,6 +809,137 @@ export async function handleSlashCommand(
         await tg.sendMessage(
           chatId,
           'Lệnh con không hợp lệ. Dùng: <code>/recurring</code>, <code>/recurring add ...</code>, <code>/recurring pause|resume|delete &lt;mã&gt;</code>, hoặc <code>/recurring run</code>.',
+        );
+        return;
+      }
+
+      case '/quick': {
+        const sub = rest[0]?.toLowerCase() ?? '';
+        const subArgs = argsText.slice(sub.length).trim();
+
+        if (!sub || sub === 'list') {
+          const templates = await listQuickTemplates(db);
+          if (templates.length === 0) {
+            await tg.sendMessage(
+              chatId,
+              [
+                'Chưa có mẫu giao dịch nhanh nào.',
+                '',
+                'Thêm mới bằng cú pháp:',
+                '<code>/quick add &lt;EXPENSE|INCOME|TRANSFER&gt; | &lt;số_tiền&gt; | &lt;ví&gt; | &lt;danh_mục/ví_đích&gt; | &lt;tên_mẫu&gt;</code>',
+                'Ví dụ: <code>/quick add EXPENSE | 35k | Tiền mặt | Ăn uống | Cà phê sáng</code>',
+              ].join('\n'),
+            );
+            return;
+          }
+
+          const lines = [
+            '<b>Mẫu giao dịch nhanh (bấm nút bên dưới để ghi):</b>',
+            '',
+            ...templates.map((t) => {
+              const sign = t.type === 'INCOME' ? '+' : t.type === 'EXPENSE' ? '-' : '⇄';
+              const detail =
+                t.type === 'TRANSFER'
+                  ? `${escapeHtml(t.walletName)} → ${escapeHtml(t.toWalletName)}`
+                  : `${escapeHtml(t.categoryName)} (${escapeHtml(t.walletName)})`;
+              return `• <code>${t.id.slice(0, 8)}</code> | <b>${escapeHtml(t.name)}</b> — ${sign}${formatVnd(t.amount)} | ${detail}`;
+            }),
+            '',
+            '<i>Thêm: /quick add ... | Xóa: /quick delete &lt;mã&gt;</i>',
+          ];
+
+          const buttons = templates.map((t) => ({
+            text: `${t.name} (${formatVnd(t.amount)})`,
+            callback_data: `qt:${t.id}`,
+          }));
+          const rows: Array<Array<{ text: string; callback_data: string }>> = [];
+          for (let i = 0; i < buttons.length; i += 2) {
+            rows.push(buttons.slice(i, i + 2));
+          }
+
+          await tg.sendMessage(chatId, lines.join('\n'), { inlineKeyboard: rows });
+          return;
+        }
+
+        if (sub === 'add') {
+          const parts = subArgs.split('|').map((s) => s.trim());
+          if (parts.length < 5) {
+            await tg.sendMessage(
+              chatId,
+              'Cú pháp: <code>/quick add &lt;EXPENSE|INCOME|TRANSFER&gt; | &lt;số_tiền&gt; | &lt;ví&gt; | &lt;danh_mục/ví_đích&gt; | &lt;tên_mẫu&gt;</code>\nVí dụ: <code>/quick add EXPENSE | 35k | Tiền mặt | Ăn uống | Cà phê sáng</code>',
+            );
+            return;
+          }
+
+          const type = parts[0]!.toUpperCase();
+          const amount = parseVietnameseAmount(parts[1]!);
+          if (amount === null || amount <= 0) {
+            throw new AppError('VALIDATION_ERROR', `Không hiểu số tiền "${parts[1]}".`);
+          }
+
+          const wallet = await findWalletByName(db, parts[2]!);
+          if (!wallet) {
+            throw new AppError('NOT_FOUND', `Không tìm thấy ví "${parts[2]}".`);
+          }
+
+          let toWalletId: string | undefined;
+          let categoryId: string | undefined;
+          if (type === 'TRANSFER') {
+            const toWallet = await findWalletByName(db, parts[3]!);
+            if (!toWallet) {
+              throw new AppError('NOT_FOUND', `Không tìm thấy ví đích "${parts[3]}".`);
+            }
+            toWalletId = toWallet.id;
+          } else if (type === 'INCOME' || type === 'EXPENSE') {
+            const cat = await findCategoryByName(db, parts[3]!, type);
+            if (!cat) {
+              throw new AppError(
+                'NOT_FOUND',
+                `Không tìm thấy danh mục ${type} "${parts[3]}".`,
+              );
+            }
+            categoryId = cat.id;
+          } else {
+            throw new AppError('VALIDATION_ERROR', 'Loại phải là EXPENSE, INCOME hoặc TRANSFER.');
+          }
+
+          const name = parts.slice(4).join(' | ').trim();
+          const created = await createQuickTemplate(db, {
+            name,
+            type,
+            amount,
+            walletId: wallet.id,
+            toWalletId,
+            categoryId,
+            note: name,
+          });
+
+          await tg.sendMessage(
+            chatId,
+            `<b>Đã lưu mẫu nhanh</b> (<code>${created.id.slice(0, 8)}</code>)\n` +
+              `• <b>${escapeHtml(created.name)}</b> | <b>${formatVnd(created.amount)}</b> (${created.type})\n` +
+              `• Gõ /quick để bấm ghi nhanh 1 chạm.`,
+          );
+          return;
+        }
+
+        if (sub === 'delete') {
+          if (!subArgs) {
+            await tg.sendMessage(chatId, 'Cú pháp: <code>/quick delete &lt;mã_ngắn&gt;</code>');
+            return;
+          }
+          const tpl = await findQuickTemplateByShortId(db, subArgs);
+          if (!tpl) {
+            throw new AppError('NOT_FOUND', `Không tìm thấy mẫu nhanh "${subArgs}".`);
+          }
+          await deleteQuickTemplate(db, tpl.id);
+          await tg.sendMessage(chatId, `Đã xóa mẫu nhanh <b>${escapeHtml(tpl.name)}</b>.`);
+          return;
+        }
+
+        await tg.sendMessage(
+          chatId,
+          'Lệnh con không hợp lệ. Dùng: <code>/quick</code>, <code>/quick add ...</code>, hoặc <code>/quick delete &lt;mã&gt;</code>.',
         );
         return;
       }

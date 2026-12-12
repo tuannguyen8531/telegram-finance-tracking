@@ -144,9 +144,9 @@ telegram-finance-tracking/
 - [x] Tạo D1 remote (APAC), chạy migrations remote, nạp secrets, deploy Worker lên `*.workers.dev`, xác thực `/health`, gắn webhook và đồng bộ 21 gợi ý lệnh.
 
 ### Future Enhancements *(Đề xuất cho các giai đoạn sau)*
-- **Phase 2 — Tự động hóa & AI nâng cao trên Bot:**
-  - [x] Đọc ảnh chụp hóa đơn / biên lai chuyển khoản (OCR) bằng Workers AI Vision (`@cf/google/gemma-4-26b-a4b-it`, hỗ trợ kèm caption & xử lý nền `waitUntil`).
-  - [ ] Giao dịch định kỳ hàng tháng bằng Cloudflare Cron Triggers.
-  - [ ] Import dữ liệu từ CSV sao lưu và mẫu giao dịch nhanh.
+- **Phase 2 — Tự động hóa & AI nâng cao trên Bot *(Đã hoàn thành)*:**
+  - [x] Đọc ảnh chụp hóa đơn / biên lai chuyển khoản (OCR) bằng Workers AI Vision (`@cf/google/gemma-4-26b-a4b-it`, hỗ trợ kèm caption, xử lý nền `waitUntil`, nút sửa nhanh & reply-to-edit).
+  - [x] Giao dịch định kỳ hàng tháng (`/recurring`) & tự động gửi báo cáo + backup CSV đầu tháng bằng Cloudflare Cron Triggers (`0 1 * * *`).
+  - [x] Import dữ liệu từ CSV sao lưu (gửi tệp `.csv` vào Bot) và mẫu giao dịch nhanh 1 chạm (`/quick`).
 - **Phase 3 — Web Dashboard (tùy chọn khi có nhu cầu):**
   - Bổ sung giao diện Web đọc/ghi chung cơ sở dữ liệu D1 hiện tại (xem biểu đồ xu hướng, quản trị trực quan, xuất `.xlsx` nhiều sheet ngay trên trình duyệt) và bảo vệ bằng Cloudflare Access (Zero Trust).

@@ -49,6 +49,8 @@ const BOT_COMMANDS = [
   { command: 'cat_add', description: 'Thêm danh mục mới' },
   { command: 'cat_archive', description: 'Lưu trữ danh mục' },
   { command: 'export', description: 'Xuất file CSV mở bằng Excel' },
+  { command: 'recurring', description: 'Quản lý giao dịch định kỳ hàng tháng' },
+  { command: 'quick', description: 'Mẫu giao dịch nhanh (ghi 1 chạm)' },
   { command: 'help', description: 'Xem hướng dẫn sử dụng chi tiết' },
 ];
 
