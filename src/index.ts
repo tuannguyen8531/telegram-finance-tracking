@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { runDailyCron } from './cron';
 import { verifySchemaVersion } from './db/settings';
 import { handleTelegramUpdate, type TelegramUpdate } from './telegram/webhook';
 import type { AppEnv } from './types';
@@ -48,4 +49,22 @@ app.post('/telegram/webhook', async (c) => {
   return c.json({ ok: true });
 });
 
-export default app;
+export default {
+  fetch: app.fetch,
+  async scheduled(
+    _controller: ScheduledController,
+    env: AppEnv,
+    ctx: ExecutionContext,
+  ): Promise<void> {
+    ctx.waitUntil(
+      runDailyCron(env).catch((err) => {
+        console.error(
+          JSON.stringify({
+            event: 'daily_cron_error',
+            error: err instanceof Error ? err.name : 'UnknownError',
+          }),
+        );
+      }),
+    );
+  },
+};

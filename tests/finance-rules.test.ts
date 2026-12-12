@@ -7,6 +7,14 @@ import {
   listCategories,
   updateCategory,
 } from '../src/db/categories';
+import {
+  createRecurringRule,
+  deleteRecurringRule,
+  effectiveDayOfMonth,
+  listRecurringRules,
+  processDueRecurringRules,
+  setRecurringRuleActive,
+} from '../src/db/recurring';
 import { tryMarkUpdateProcessed } from '../src/db/pending';
 import {
   createTransaction,
@@ -495,5 +503,58 @@ describe('Finance Business Rules (docs/plan.md)', () => {
     expect(await tryMarkUpdateProcessed(db, 987654321)).toBe(true);
     expect(await tryMarkUpdateProcessed(db, 987654321)).toBe(false);
     expect(await tryMarkUpdateProcessed(db, 987654322)).toBe(true);
+  });
+
+  it('processes monthly recurring rules idempotently with month-end day clamping', async () => {
+    expect(effectiveDayOfMonth(31, 2026, 2)).toBe(28);
+    expect(effectiveDayOfMonth(31, 2028, 2)).toBe(29);
+    expect(effectiveDayOfMonth(31, 2026, 4)).toBe(30);
+
+    const wallet = await createWallet(db, {
+      name: 'VCB',
+      type: 'BANK',
+      openingBalance: 10_000_000,
+      openedOn: '2026-01-01',
+    });
+    const categories = await listCategories(db, { type: 'EXPENSE' });
+    const housing = categories.find((c) => c.name === 'Nhà ở')!;
+
+    const rule = await createRecurringRule(db, {
+      name: 'Tiền thuê nhà',
+      type: 'EXPENSE',
+      amount: 4_000_000,
+      walletId: wallet.id,
+      categoryId: housing.id,
+      dayOfMonth: 31,
+      note: 'Tiền nhà hàng tháng',
+    });
+
+    // Before due day in February 2026 -> nothing runs
+    const beforeDue = await processDueRecurringRules(db, '2026-02-27');
+    expect(beforeDue.created).toHaveLength(0);
+
+    // On Feb 28 (clamped from 31) -> creates 1 transaction
+    const onDue = await processDueRecurringRules(db, '2026-02-28');
+    expect(onDue.created).toHaveLength(1);
+    expect(onDue.created[0]?.transaction.date).toBe('2026-02-28');
+    expect(onDue.created[0]?.transaction.amount).toBe(4_000_000);
+
+    // Running again in the same month is idempotent
+    const secondRun = await processDueRecurringRules(db, '2026-02-28');
+    expect(secondRun.created).toHaveLength(0);
+
+    // Pause prevents next month's run
+    await setRecurringRuleActive(db, rule.id, false);
+    const pausedRun = await processDueRecurringRules(db, '2026-03-31');
+    expect(pausedRun.created).toHaveLength(0);
+
+    // Resume allows March run, then delete cleans up
+    await setRecurringRuleActive(db, rule.id, true);
+    const marchRun = await processDueRecurringRules(db, '2026-03-31');
+    expect(marchRun.created).toHaveLength(1);
+    expect(marchRun.created[0]?.transaction.date).toBe('2026-03-31');
+
+    await deleteRecurringRule(db, rule.id);
+    expect(await listRecurringRules(db)).toHaveLength(0);
   });
 });

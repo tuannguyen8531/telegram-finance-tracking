@@ -17,6 +17,16 @@ export async function getSetting(db: D1Database, key: string): Promise<string | 
   return row ? row.value : null;
 }
 
+export async function setSetting(db: D1Database, key: string, value: string): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO settings (key, value) VALUES (?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    )
+    .bind(key, value)
+    .run();
+}
+
 export async function getTimezone(db: D1Database): Promise<string> {
   const tz = await getSetting(db, 'timezone');
   return tz && tz.trim().length > 0 ? tz.trim() : DEFAULT_TIMEZONE;

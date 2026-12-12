@@ -75,6 +75,28 @@ export interface Setting {
   value: string;
 }
 
+export interface RecurringRule {
+  id: string;
+  name: string;
+  type: TransactionType;
+  amount: number;
+  walletId: string;
+  toWalletId: string;
+  categoryId: string;
+  dayOfMonth: number;
+  note: string;
+  isActive: boolean;
+  lastRunMonth: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RecurringRuleDetail extends RecurringRule {
+  walletName: string;
+  toWalletName: string;
+  categoryName: string;
+}
+
 export interface ParsedTransactionDraft {
   type: TransactionType;
   amount: number;

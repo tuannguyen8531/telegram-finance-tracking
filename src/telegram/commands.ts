@@ -5,6 +5,14 @@ import {
   findCategoryByName,
   listCategories,
 } from '../db/categories';
+import {
+  createRecurringRule,
+  deleteRecurringRule,
+  findRecurringRuleByShortId,
+  listRecurringRules,
+  processDueRecurringRules,
+  setRecurringRuleActive,
+} from '../db/recurring';
 import { getTimezone } from '../db/settings';
 import {
   findTransactionByShortId,
@@ -627,6 +635,169 @@ export async function handleSlashCommand(
           filename,
           csv,
           `Xuất ${txs.length} giao dịch${month ? ` tháng ${month}` : ''} (UTF-8 BOM — mở trực tiếp bằng Excel).`,
+        );
+        return;
+      }
+
+      case '/recurring': {
+        const sub = rest[0]?.toLowerCase() ?? '';
+        const subArgs = argsText.slice(sub.length).trim();
+
+        if (!sub || sub === 'list') {
+          const rules = await listRecurringRules(db);
+          if (rules.length === 0) {
+            await tg.sendMessage(
+              chatId,
+              [
+                'Chưa có lịch giao dịch định kỳ nào.',
+                '',
+                'Thêm mới bằng cú pháp:',
+                '<code>/recurring add &lt;ngày 1-31&gt; | &lt;EXPENSE|INCOME|TRANSFER&gt; | &lt;số_tiền&gt; | &lt;ví&gt; | &lt;danh_mục/ví_đích&gt; | &lt;tên_lịch&gt;</code>',
+                'Ví dụ: <code>/recurring add 5 | EXPENSE | 4tr | VCB | Nhà ở | Tiền thuê nhà</code>',
+              ].join('\n'),
+            );
+            return;
+          }
+
+          const lines = [
+            '<b>Danh sách giao dịch định kỳ hàng tháng:</b>',
+            '',
+            ...rules.map((r) => {
+              const status = r.isActive ? 'Đang bật' : 'Tạm dừng';
+              const sign = r.type === 'INCOME' ? '+' : r.type === 'EXPENSE' ? '-' : '⇄';
+              const detail =
+                r.type === 'TRANSFER'
+                  ? `${escapeHtml(r.walletName)} → ${escapeHtml(r.toWalletName)}`
+                  : `${escapeHtml(r.categoryName)} (${escapeHtml(r.walletName)})`;
+              const lastRun = r.lastRunMonth ? ` | Lần cuối: ${r.lastRunMonth}` : '';
+              return `• <code>${r.id.slice(0, 8)}</code> | Ngày ${r.dayOfMonth} | <b>${sign}${formatVnd(r.amount)}</b> | ${escapeHtml(r.name)}\n  ${detail} [${status}${lastRun}]`;
+            }),
+            '',
+            '<i>Lệnh: /recurring add ..., /recurring pause &lt;mã&gt;, /recurring resume &lt;mã&gt;, /recurring delete &lt;mã&gt;, /recurring run</i>',
+          ];
+          await tg.sendMessage(chatId, lines.join('\n'));
+          return;
+        }
+
+        if (sub === 'add') {
+          const parts = subArgs.split('|').map((s) => s.trim());
+          if (parts.length < 6) {
+            await tg.sendMessage(
+              chatId,
+              'Cú pháp: <code>/recurring add &lt;ngày 1-31&gt; | &lt;EXPENSE|INCOME|TRANSFER&gt; | &lt;số_tiền&gt; | &lt;ví&gt; | &lt;danh_mục/ví_đích&gt; | &lt;tên_lịch&gt;</code>\nVí dụ: <code>/recurring add 5 | EXPENSE | 4tr | VCB | Nhà ở | Tiền thuê nhà</code>',
+            );
+            return;
+          }
+
+          const dayOfMonth = Number(parts[0]);
+          const type = parts[1]!.toUpperCase();
+          const amount = parseVietnameseAmount(parts[2]!);
+          if (amount === null || amount <= 0) {
+            throw new AppError('VALIDATION_ERROR', `Không hiểu số tiền "${parts[2]}".`);
+          }
+
+          const wallet = await findWalletByName(db, parts[3]!);
+          if (!wallet) {
+            throw new AppError('NOT_FOUND', `Không tìm thấy ví "${parts[3]}".`);
+          }
+
+          let toWalletId: string | undefined;
+          let categoryId: string | undefined;
+          if (type === 'TRANSFER') {
+            const toWallet = await findWalletByName(db, parts[4]!);
+            if (!toWallet) {
+              throw new AppError('NOT_FOUND', `Không tìm thấy ví đích "${parts[4]}".`);
+            }
+            toWalletId = toWallet.id;
+          } else if (type === 'INCOME' || type === 'EXPENSE') {
+            const cat = await findCategoryByName(db, parts[4]!, type);
+            if (!cat) {
+              throw new AppError(
+                'NOT_FOUND',
+                `Không tìm thấy danh mục ${type} "${parts[4]}".`,
+              );
+            }
+            categoryId = cat.id;
+          } else {
+            throw new AppError('VALIDATION_ERROR', 'Loại phải là EXPENSE, INCOME hoặc TRANSFER.');
+          }
+
+          const name = parts.slice(5).join(' | ').trim();
+          const created = await createRecurringRule(db, {
+            name,
+            type,
+            amount,
+            walletId: wallet.id,
+            toWalletId,
+            categoryId,
+            dayOfMonth,
+            note: name,
+          });
+
+          await tg.sendMessage(
+            chatId,
+            `<b>Đã tạo lịch định kỳ</b> (<code>${created.id.slice(0, 8)}</code>)\n` +
+              `• Ngày ${created.dayOfMonth} hàng tháng | <b>${formatVnd(created.amount)}</b> (${created.type})\n` +
+              `• ${escapeHtml(created.name)} — ${escapeHtml(created.walletName)}`,
+          );
+          return;
+        }
+
+        if (sub === 'pause' || sub === 'resume' || sub === 'delete') {
+          if (!subArgs) {
+            await tg.sendMessage(
+              chatId,
+              `Cú pháp: <code>/recurring ${sub} &lt;mã_ngắn&gt;</code>`,
+            );
+            return;
+          }
+          const rule = await findRecurringRuleByShortId(db, subArgs);
+          if (!rule) {
+            throw new AppError('NOT_FOUND', `Không tìm thấy lịch định kỳ "${subArgs}".`);
+          }
+          if (sub === 'delete') {
+            await deleteRecurringRule(db, rule.id);
+            await tg.sendMessage(chatId, `Đã xóa lịch định kỳ <b>${escapeHtml(rule.name)}</b>.`);
+          } else {
+            const nextActive = sub === 'resume';
+            await setRecurringRuleActive(db, rule.id, nextActive);
+            await tg.sendMessage(
+              chatId,
+              `Đã ${nextActive ? 'bật lại' : 'tạm dừng'} lịch định kỳ <b>${escapeHtml(rule.name)}</b>.`,
+            );
+          }
+          return;
+        }
+
+        if (sub === 'run') {
+          const { created, skipped } = await processDueRecurringRules(db, today);
+          if (created.length === 0 && skipped.length === 0) {
+            await tg.sendMessage(chatId, `Không có lịch định kỳ nào đến hạn tính tới ${today}.`);
+            return;
+          }
+          const lines: string[] = [];
+          if (created.length > 0) {
+            lines.push(`<b>Đã ghi ${created.length} giao dịch định kỳ:</b>`);
+            for (const item of created) {
+              lines.push(
+                `• <code>${item.transaction.id.slice(0, 8)}</code> | ${item.transaction.date} | <b>${formatVnd(item.transaction.amount)}</b> | ${escapeHtml(item.rule.name)}`,
+              );
+            }
+          }
+          if (skipped.length > 0) {
+            if (lines.length > 0) lines.push('');
+            lines.push('<b>Chưa thể ghi:</b>');
+            for (const item of skipped) {
+              lines.push(`• ${escapeHtml(item.rule.name)}: ${escapeHtml(item.reason)}`);
+            }
+          }
+          await tg.sendMessage(chatId, lines.join('\n'));
+          return;
+        }
+
+        await tg.sendMessage(
+          chatId,
+          'Lệnh con không hợp lệ. Dùng: <code>/recurring</code>, <code>/recurring add ...</code>, <code>/recurring pause|resume|delete &lt;mã&gt;</code>, hoặc <code>/recurring run</code>.',
         );
         return;
       }
