@@ -6,6 +6,7 @@
 
 - [Kế hoạch & đặc tả nghiệp vụ](docs/plan.md)
 - [Thiết kế cơ sở dữ liệu D1](docs/database.md)
+- [Sao lưu D1 thủ công và kiểm tra bản phục hồi](docs/backup-restore.md)
 
 ## Tính năng hiện có (Phase 1)
 

@@ -14,6 +14,8 @@
     "cf-typegen": "wrangler types",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
     "db:reset:local": "node scripts/reset-local-db.mjs",
+    "db:backup": "node scripts/backup.mjs",
+    "db:verify": "node scripts/verify-backup.mjs",
     "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"

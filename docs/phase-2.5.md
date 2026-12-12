@@ -1,6 +1,6 @@
 # Phase 2.5 — An toàn dữ liệu và độ tin cậy của sổ thu chi
 
-**Trạng thái** — P0 đã kiểm chứng cục bộ và diễn tập Time Travel. Chờ lần chạy CI trên GitHub. P1 và P2 đang ở mức đề xuất.
+**Trạng thái** — P0 đã kiểm chứng cục bộ và diễn tập Time Travel. P1 đã triển khai và kiểm chứng phục hồi cục bộ. P2 là đề xuất.
 
 **Tài liệu liên quan** — [Kế hoạch dự án](plan.md) · [Thiết kế dữ liệu](database.md)
 
@@ -8,7 +8,7 @@
 
 Mỗi thao tác hợp lệ chỉ được ghi sổ một lần, kể cả khi Telegram gửi lại sự kiện hoặc Worker dừng giữa chừng. Khi dữ liệu bị hỏng, người quản trị có thể khôi phục và kiểm chứng số dư từng ví trước khi mở lại bot.
 
-Ưu tiên kiểm thử các đường ghi dữ liệu và tập phục hồi trên D1 trước khi xây dựng kho sao lưu dài hạn. Giữ luồng CSV hiện có để người dùng tra cứu và trao đổi giao dịch. CSV không chứa đủ dữ liệu để dựng lại toàn bộ sổ.
+Ưu tiên ghi sổ từ điện thoại qua Telegram trong hạn mức Cloudflare Free. Bot tiếp tục dùng Workers, D1, Workers AI và hai lịch cron hiện có. Duy trì báo cáo và CSV hằng tháng. Người dùng chủ động xuất toàn bộ sổ khi cần, không cần máy cá nhân chạy thường xuyên.
 
 ## 2. Lộ trình và tiêu chí nghiệm thu
 
@@ -33,15 +33,21 @@ Mỗi thao tác hợp lệ chỉ được ghi sổ một lần, kể cả khi Te
 - [D1 cục bộ](../tests/d1.test.ts) kiểm tra rollback, bản nháp bị sửa đồng thời và lô 100 dòng. Mỗi lô dùng một câu INSERT đọc JSON. Thử nghiệm này chưa đo CPU hoặc tổng số truy vấn của toàn bộ webhook và cron trên Workers Free.
 - [Workflow CI](../.github/workflows/ci.yml) chạy khi push hoặc mở PR. Để chạy lại trên bản sao sạch, dùng Node 24 và lần lượt chạy `npm ci`, `npm run cf-typegen`, `npm run typecheck`, `npm run db:migrate:local`, `npm test`. D1 thử nghiệm của Vitest chạy trong bộ nhớ và cần quyền mở cổng loopback.
 
-### P1 và P2 — Sao lưu dài hạn và theo dõi
+### P1 — Sao lưu thủ công và phục hồi thử
 
-| Mốc | Ưu tiên | Công việc | Điều kiện hoàn thành |
-|---|---|---|---|
-| 2.5.7 | P1 | Viết `scripts/backup.mjs`, `scripts/restore.mjs` và `docs/backup-restore.md` | Xuất và phục hồi trọn vẹn DB mẫu, vượt qua kiểm tra ở mục 5 |
-| 2.5.8 | P1 | Tự động sao lưu hằng ngày vào R2, áp dụng thời hạn lưu và cảnh báo | Thử thành công cả lịch chạy bình thường, chạy lại, lỗi tải lên và dọn bản cũ |
-| 2.5.9 | P2 | Thêm `/backup`, `/backups`, `/backup_status` | Chỉ chủ tài khoản được thao tác, bot báo đúng trạng thái và không gửi nội dung DB |
+| Mốc | Công việc | Điều kiện hoàn thành |
+|---|---|---|
+| 2.5.7 | Thêm `npm run db:backup` dùng Wrangler xuất D1 từ xa vào `backups/` trên máy cá nhân | Tên tệp có thời gian UTC, không ghi đè, bỏ qua thư mục trong Git, báo lỗi nếu xuất dở |
+| 2.5.8 | Thêm `npm run db:verify -- <file.sql>` để nhập thử vào D1 cục bộ trống, biệt lập | Phát hiện tệp hỏng và kiểm chứng dữ liệu mẫu theo mục 5, giữ nguyên DB phát triển và production |
+| 2.5.9 | Viết hướng dẫn ngắn về sao lưu, chọn mốc phục hồi và chuyển sang DB đã kiểm chứng | Diễn tập được từ tệp SQL với dữ liệu giả và có đường quay lại DB cũ |
 
-Chỉ tự động hóa sau khi phục hồi thủ công thành công. Thao tác phục hồi thuộc CLI quản trị. Không cấp quyền phục hồi cho bot.
+Không thêm cron, R2, Google Drive API, tác vụ sao lưu trong CI hoặc lệnh quản trị trên Telegram. Việc phục hồi production là thao tác quản trị có chủ đích.
+
+### P2 — Ghi sổ ổn định trong hạn mức Free
+
+1. Thử các tình huống ở mục 3 với AI bị gián đoạn. Tin nhắn đơn giản như “phở 45k, cà phê 25k” vẫn phải ra bản xem trước đúng số tiền. Nếu chưa đủ thông tin, yêu cầu nhập lại. Không tự ghi khi chưa xác nhận.
+2. Đo CPU và số truy vấn cho một tin nhắn, một lô 100 dòng và nhiều lịch cùng đến hạn. Ghi riêng kết quả local và số đo trên Cloudflare. Chỉ tối ưu các luồng sát hạn mức hoặc đã gặp lỗi.
+3. Giữ chat riêng làm luồng mặc định. Xem xét Group và Topics ở giai đoạn sau nếu cần tách báo cáo khỏi tin nhắn ghi sổ. Thống nhất nơi nhận báo cáo và CSV trước khi bật nhóm.
 
 ## 3. Ma trận kiểm thử
 
@@ -58,15 +64,8 @@ Giữ các test hiện có trong [finance-rules.test.ts](../tests/finance-rules.
 | P0-TG-01 | Sai secret khi đã cấu hình, sai người dùng hoặc sai chat | Không ghi sổ, không trả dữ liệu tài chính |
 | P0-TG-02 | Gửi lại update, bấm lưu hai lần, bấm sau khi hủy hoặc hết hạn | Chỉ xác nhận hợp lệ đầu tiên có hiệu lực |
 | P0-TG-03 | DB lỗi trước khi lưu hoặc Telegram lỗi sau khi lưu | Có cách thử lại khi chưa ghi, không ghi thêm khi chỉ gửi phản hồi thất bại |
-| P1-IN-01 | AI timeout, JSON sai, số tiền sai, ảnh mờ hoặc giọng nói rỗng | Chỉ cho xác nhận dữ liệu hợp lệ, yêu cầu nhập lại khi không thể phân tích |
-| P1-IN-02 | Nhập lại CSV, sai cột hoặc ô chứa công thức | Không nhân đôi giao dịch theo ID, báo dòng lỗi và kiểm tra bảo vệ khi xuất CSV |
-
-### Hai luồng cần kiểm tra trước
-
-- [Tất toán khoản nợ](../src/db/debts.ts) tạo giao dịch rồi cập nhật trạng thái nợ ở bước riêng. Mô phỏng lỗi tại bước cập nhật, sau đó gọi lại cùng yêu cầu. Nếu tái hiện trạng thái dang dở, đánh giá cách gộp hai lệnh ghi trong một D1 batch và kiểm tra điều kiện cập nhật khi có cạnh tranh.
-- [Giao dịch định kỳ](../src/db/recurring.ts) dùng ID xác định trước và xử lý trùng khi cập nhật `last_run_month`. Kiểm tra cơ chế này khi chạy lại sau lỗi và khi hai lượt cron chồng nhau.
-
-Đây là giả thuyết cần kiểm chứng. Mỗi bản sửa phải kèm test tái hiện được lỗi trước khi sửa.
+| P2-IN-01 | AI timeout, JSON sai, số tiền sai, ảnh mờ hoặc giọng nói rỗng | Chỉ cho xác nhận dữ liệu hợp lệ, yêu cầu nhập lại khi không thể phân tích |
+| P2-IN-02 | Nhập lại CSV, sai cột hoặc ô chứa công thức | Không nhân đôi giao dịch theo ID, báo dòng lỗi và kiểm tra bảo vệ khi xuất CSV |
 
 ### Môi trường kiểm thử
 
@@ -74,36 +73,24 @@ Giữ các test hiện có trong [finance-rules.test.ts](../tests/finance-rules.
 - Kiểm tra hành vi batch, rollback và migration trên D1 cục bộ qua Wrangler. Dùng dữ liệu mẫu, đồng hồ cố định theo múi giờ Việt Nam và phản hồi Telegram, AI giả lập.
 - Tách diễn tập Time Travel trên D1 từ xa dành riêng cho thử nghiệm khỏi CI thông thường. CI không cần khóa production. Bổ sung báo cáo độ phủ để tìm nhánh chưa kiểm thử.
 
-## 4. Thiết kế sao lưu
+## 4. Khi nào cần sao lưu?
 
-### Phục hồi sự cố gần đây
+| Nhu cầu | Cách xử lý |
+|---|---|
+| Xem lại giao dịch của một tháng | Dùng `/export YYYY-MM` hoặc CSV bot gửi hằng tháng. CSV không đủ để dựng lại toàn bộ sổ. |
+| Khắc phục thay đổi sai gần đây | Theo [hướng dẫn Time Travel](disaster-recovery.md). Gói Free giữ lịch sử 7 ngày. Phục hồi ảnh hưởng toàn DB nên cần đối soát các giao dịch phát sinh sau mốc đã chọn. |
+| Giữ bản độc lập lâu dài | Chạy lệnh sao lưu thủ công trước migration quan trọng hoặc khi muốn giữ một mốc sổ sách. Ưu tiên lúc ít ghi giao dịch vì [D1 Export](https://developers.cloudflare.com/api/d1/methods/export/) có thể tạm chặn truy vấn. |
 
-[D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/) tự hoạt động với lịch sử 7 ngày trên Workers Free và 30 ngày trên Workers Paid. Xác minh gói đang dùng trước khi chọn mốc phục hồi. Trước mỗi migration production, lưu tên môi trường, ID database, bookmark, thời gian UTC và phiên bản mã nguồn vào nhật ký triển khai.
+Bản SQL chỉ chứa schema và dữ liệu D1. Giữ cấu hình triển khai và khóa bí mật riêng. SQL chứa thông tin tài chính dạng rõ, nên lưu trên thiết bị được bảo vệ và mã hóa trước khi chép lên kho đám mây cá nhân.
 
-### Bản sao dài hạn
+Nếu mất quyền truy cập Cloudflare, bản độc lập chỉ khôi phục được đến lần xuất gần nhất. Khoảng thời gian giữa hai lần xuất do người dùng lựa chọn.
 
-1. Dùng [D1 Export](https://developers.cloudflare.com/d1/best-practices/import-export-data/) để xuất schema và dữ liệu của toàn bộ bảng. Kiểm tra giới hạn xuất và ảnh hưởng đến các yêu cầu ghi trước khi chọn giờ chạy.
-2. Nén SQL, mã hóa bằng AES-256-GCM với nonce riêng cho mỗi bản. Giữ khóa ngoài bucket và lưu bản dự phòng khóa ở nơi độc lập.
-3. Lưu tệp mã hóa cùng `manifest.json` trong R2 riêng tư. Ghi mã bản sao, giờ UTC, phiên bản migration, mã khóa, kích thước và SHA-256 của tệp mã hóa. Lấy số dòng đối soát từ cùng bản xuất để tránh sai lệch khi bot đang hoạt động.
-4. Xác minh tệp đã tải lên trước khi đánh dấu thành công. Nếu lỗi, cảnh báo quản trị viên và giữ bản tốt gần nhất. Dùng quyền tối thiểu cho tác vụ sao lưu.
-5. Chọn nơi chạy lịch sau khi đo thời gian, bộ nhớ và kích thước tệp thực tế. Tách tác vụ xuất dữ liệu khỏi thời gian xử lý webhook.
+## 5. Nghiệm thu P1
 
-| Loại bản sao | Lịch đề xuất theo giờ Việt Nam | Giữ lại |
-|---|---|---|
-| Ngày | Mỗi ngày, ngoài giờ cao điểm | 7 ngày |
-| Tuần | Chủ nhật | 4 tuần |
-| Tháng | Ngày đầu tháng | 12 tháng |
-| Thủ công | Khi quản trị viên yêu cầu | Đến khi chủ động xóa |
+Xem [hướng dẫn sao lưu](backup-restore.md). Đã kiểm tra sổ mẫu và nhập thử bản xuất D1 từ xa vào D1 tạm ngày 12/12/2026. Không ghi đè DB đang chạy.
 
-Nếu một bản thuộc nhiều lịch, giữ theo thời hạn dài nhất. Bản sao R2 cùng tài khoản vẫn có rủi ro mất quyền truy cập cùng D1. Cân nhắc thêm bản ngoại tuyến mã hóa khi cần bảo vệ trước tình huống này.
-
-## 5. Diễn tập phục hồi và nghiệm thu
-
-- [ ] Dựng DB mẫu từ migration, có nhiều ví, chuyển khoản, ngân sách, nợ, giao dịch định kỳ và bản ghi đã xóa mềm.
-- [ ] Xuất bản sao, kiểm tra checksum, xác thực khi giải mã và nhập vào DB trống biệt lập. Thử tệp hỏng, sai khóa và schema không tương thích. Các trường hợp lỗi phải dừng trước khi chuyển DB.
-- [ ] So sánh danh sách bảng, số dòng, liên kết nợ với giao dịch, số dư từng ví, tổng tài sản và ngân sách từng tháng với dữ liệu mẫu.
-- [ ] Kiểm tra trạng thái chờ xác nhận, lịch sử update Telegram và kỳ cron đã xử lý để tránh phát lại thao tác cũ khi mở bot.
-- [ ] Ghi nhận thời gian phục hồi, khoảng dữ liệu có nguy cơ bị mất và cách xử lý các giao dịch phát sinh sau mốc sao lưu.
-- [ ] Diễn tập lại sau thay đổi schema quan trọng và ít nhất mỗi quý.
-
-**Khi phục hồi production**, tạm dừng các đường ghi và cron, lưu bản hiện trạng, xác nhận DB đích và mốc phục hồi. Đối soát các thay đổi sau mốc đó trước khi mở lại bot. Với bản SQL, ưu tiên chuyển binding sang DB mới đã kiểm chứng và giữ DB cũ để quay lại nếu cần. Với Time Travel, ghi lại bookmark trước phục hồi để có đường quay lại.
+- [x] Dựng sổ mẫu có chuyển ví, giao dịch xóa mềm, ngân sách, khoản nợ đã tất toán và lịch định kỳ. Lưu số liệu đối chiếu trước khi xuất.
+- [x] Xuất hai lần, kiểm tra tệp cũ còn nguyên. Chỉ công bố tệp hoàn chỉnh sau khi Wrangler thành công. Lưu SHA-256 kèm tệp để phát hiện thay đổi về sau.
+- [x] Thử tệp rỗng, bị cắt và sai checksum. Lệnh kiểm tra phải báo lỗi và không chạm vào DB đang dùng.
+- [x] Nhập tệp tốt vào DB trống. Kiểm tra schema, khóa ngoại, số dòng từng bảng, số dư từng ví, tổng tài sản, ngân sách và liên kết tất toán so với sổ mẫu.
+- [x] Hướng dẫn phục hồi phải nêu cách tạm dừng ghi, giữ bản hiện trạng, đối soát giao dịch mới và kiểm tra trạng thái cron, bản nháp, update Telegram trước khi mở lại bot.
