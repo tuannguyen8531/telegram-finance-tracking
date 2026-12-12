@@ -165,7 +165,12 @@ export async function listBudgetsWithUsage(
   db: D1Database,
   month: string,
 ): Promise<BudgetWithUsage[]> {
-  assertMonth(month, 'Tháng ngân sách');
+  return listBudgetsForMonths(db, [month]);
+}
+
+export async function listBudgetsForMonths(db: D1Database, months: string[]): Promise<BudgetWithUsage[]> {
+  if (!months.length) return [];
+  for (const month of months) assertMonth(month, 'Tháng ngân sách');
 
   const { results } = await db
     .prepare(
@@ -177,15 +182,15 @@ export async function listBudgetsWithUsage(
            FROM transactions t
            WHERE t.deleted_at IS NULL
              AND t.type = 'EXPENSE'
-             AND substr(t.date, 1, 7) = b.month
+             AND t.date >= b.month || '-01' AND t.date < date(b.month || '-01', '+1 month')
              AND (b.category_id IS NULL OR t.category_id = b.category_id)
          ), 0) AS spent
        FROM budgets b
        LEFT JOIN categories c ON c.id = b.category_id
-       WHERE b.deleted_at IS NULL AND b.month = ?
+       WHERE b.deleted_at IS NULL AND b.month IN (SELECT value FROM json_each(?))
        ORDER BY (b.category_id IS NOT NULL) ASC, c.sort_order ASC`,
     )
-    .bind(month)
+    .bind(JSON.stringify(months))
     .all<BudgetUsageRow>();
 
   return results.map((row) => {

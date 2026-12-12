@@ -90,7 +90,7 @@ class MockD1PreparedStatement implements D1PreparedStatement {
   executeSync(): D1Result {
     const stmt = this.sqlite.prepare(this.query);
     const trimmed = this.query.trim().toUpperCase();
-    if (trimmed.startsWith('SELECT')) {
+    if (trimmed.startsWith('SELECT') || trimmed.includes('RETURNING ')) {
       const rows = stmt.all(...this.params);
       return {
         results: rows,

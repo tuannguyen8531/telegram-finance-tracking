@@ -1,5 +1,6 @@
 import type { Category, ParsedTransactionDraft, TransactionType, Wallet } from '../types';
-import { isValidCalendarDate, shiftDays } from '../utils/datetime';
+import { calendarPrompt, moneyInClause, splitClauses, transactionDate } from './vietnamese';
+import { isValidCalendarDate } from '../utils/datetime';
 import { normalizeVietnamese, parseVietnameseAmount } from '../utils/format';
 
 const AI_MODEL = '@cf/google/gemma-4-26b-a4b-it' as const;
@@ -65,10 +66,11 @@ function extractRawItems(raw: string): RawAiResult[] {
         );
       }
     } catch {
-      // Fall through to object extraction
+      return [];
     }
   }
 
+  if (arrayStart !== -1) return []; // Incomplete array, possibly cut off at the token limit.
   const objStart = trimmed.indexOf('{');
   const objEnd = trimmed.lastIndexOf('}');
   if (objStart !== -1 && objEnd > objStart) {
@@ -90,23 +92,6 @@ function extractRawItems(raw: string): RawAiResult[] {
   return [];
 }
 
-function inferRelativeDate(text: string, today: string): string {
-  const norm = normalizeVietnamese(text);
-  if (norm.includes('hom kia')) return shiftDays(today, -2);
-  if (norm.includes('hom qua')) return shiftDays(today, -1);
-  const isoMatch = text.match(/\b(\d{4}-\d{2}-\d{2})\b/);
-  if (isoMatch?.[1] && isValidCalendarDate(isoMatch[1])) {
-    return isoMatch[1];
-  }
-  const dmyMatch = text.match(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?\b/);
-  if (dmyMatch?.[1] && dmyMatch[2]) {
-    const year = dmyMatch[3] ? Number(dmyMatch[3]) : Number(today.slice(0, 4));
-    const candidate = `${year}-${dmyMatch[2].padStart(2, '0')}-${dmyMatch[1].padStart(2, '0')}`;
-    if (isValidCalendarDate(candidate)) return candidate;
-  }
-  return today;
-}
-
 /**
  * Rule-based Vietnamese fallback parser for a single transaction clause.
  */
@@ -117,26 +102,11 @@ export function fallbackParseTransaction(
   today: string,
 ): ParsedTransactionDraft | null {
   const tokens = text.trim().split(/\s+/);
-  let amount: number | null = null;
-  let amountTokenIndex = -1;
-
-  for (let i = 0; i < tokens.length; i++) {
-    const token = tokens[i];
-    if (!token) continue;
-    if (/^\d{1,2}\/\d{1,2}(\/\d{2,4})?$/.test(token) || /^\d{4}-\d{2}-\d{2}$/.test(token)) {
-      continue;
-    }
-    const parsed = parseVietnameseAmount(token);
-    if (parsed !== null && Math.abs(parsed) > 0) {
-      amount = Math.abs(parsed);
-      amountTokenIndex = i;
-      break;
-    }
-  }
-
-  if (!amount || !Number.isSafeInteger(amount)) {
-    return null;
-  }
+  const { price } = moneyInClause(text);
+  const date = transactionDate(text, today);
+  if (!price || date === null) return null;
+  if (/\b(chia doi|chia deu|giam gia|duoc giam)\b/.test(normalizeVietnamese(text))) return null;
+  const { amount, index, length } = price;
 
   const defaultWallet = wallets[0];
   if (!defaultWallet) {
@@ -199,7 +169,7 @@ export function fallbackParseTransaction(
     type === 'TRANSFER' ? null : matchCategory(categories, type, categoryHint);
 
   const note = tokens
-    .filter((_, idx) => idx !== amountTokenIndex)
+    .filter((_, idx) => idx < index || idx >= index + length)
     .join(' ')
     .replace(/[.,!?;:]+$/, '')
     .trim();
@@ -207,7 +177,7 @@ export function fallbackParseTransaction(
   return {
     type,
     amount,
-    date: inferRelativeDate(text, today),
+    date: date ?? today,
     walletId: sourceWallet.id,
     walletName: sourceWallet.name,
     toWalletId: destWallet?.id ?? '',
@@ -219,57 +189,23 @@ export function fallbackParseTransaction(
   };
 }
 
-function hasDateHint(text: string): boolean {
-  const norm = normalizeVietnamese(text);
-  return (
-    norm.includes('hom kia') ||
-    norm.includes('hom qua') ||
-    norm.includes('hom nay') ||
-    /\b\d{4}-\d{2}-\d{2}\b/.test(text) ||
-    /\b\d{1,2}\/\d{1,2}(?:\/\d{4})?\b/.test(text)
-  );
-}
-
-/**
- * Splits a multi-clause message (by newline, semicolon, or comma followed by space)
- * into up to 100 parsed drafts, inheriting the message-level relative date if clauses omit it.
- */
 export function fallbackParseTransactions(
   text: string,
   wallets: Wallet[],
   categories: Category[],
   today: string,
 ): ParsedTransactionDraft[] {
-  const defaultDate = inferRelativeDate(text, today);
-  const clauses = text
-    .split(/\r?\n|;|,\s+/)
-    .map((part) => part.trim())
-    .filter(Boolean);
-
-  if (clauses.length <= 1) {
-    const single = fallbackParseTransaction(text, wallets, categories, today);
-    return single ? [single] : [];
-  }
-
+  const clauses = splitClauses(text);
+  if (clauses.length > MAX_BATCH_DRAFTS) return [];
   const drafts: ParsedTransactionDraft[] = [];
+  let date = today;
   for (const clause of clauses) {
     const parsed = fallbackParseTransaction(clause, wallets, categories, today);
-    if (parsed) {
-      if (!hasDateHint(clause)) {
-        parsed.date = defaultDate;
-      }
-      drafts.push(parsed);
-    }
-    if (drafts.length >= MAX_BATCH_DRAFTS) {
-      break;
-    }
+    if (!parsed) return [];
+    if (transactionDate(clause, today) === undefined) parsed.date = date;
+    date = parsed.date;
+    drafts.push(parsed);
   }
-
-  if (drafts.length === 0) {
-    const single = fallbackParseTransaction(text, wallets, categories, today);
-    return single ? [single] : [];
-  }
-
   return drafts;
 }
 
@@ -283,7 +219,7 @@ function normalizeAiDraft(
 ): ParsedTransactionDraft | null {
   const amountNum =
     typeof parsed.amount === 'number'
-      ? Math.round(parsed.amount)
+      ? parsed.amount
       : typeof parsed.amount === 'string'
         ? parseVietnameseAmount(parsed.amount)
         : null;
@@ -292,8 +228,9 @@ function normalizeAiDraft(
     return null;
   }
 
+  if (parsed.type && !['EXPENSE', 'INCOME', 'TRANSFER'].includes(parsed.type.toUpperCase())) return null;
   const rawType = (parsed.type ?? 'EXPENSE').toUpperCase();
-  let type: TransactionType =
+  const type: TransactionType =
     rawType === 'INCOME' || rawType === 'TRANSFER' ? rawType : 'EXPENSE';
 
   const wallet = matchWallet(wallets, parsed.walletName) ?? defaultWallet;
@@ -301,8 +238,7 @@ function normalizeAiDraft(
   if (type === 'TRANSFER') {
     toWallet = matchWallet(wallets, parsed.toWalletName);
     if (!toWallet || toWallet.id === wallet.id) {
-      type = 'EXPENSE';
-      toWallet = null;
+      return null;
     }
   }
 
@@ -312,7 +248,7 @@ function normalizeAiDraft(
   const date =
     typeof parsed.date === 'string' && isValidCalendarDate(parsed.date)
       ? parsed.date
-      : inferRelativeDate(rawText, today);
+      : transactionDate(rawText, today) ?? today;
 
   return {
     type,
@@ -374,11 +310,10 @@ export async function parseTransactionMessages(
   const systemPrompt = [
     'Bạn là bộ phân tích giao dịch tài chính cá nhân (đơn vị VND).',
     'Hãy trích xuất tin nhắn tiếng Việt (có thể chứa 1 hoặc nhiều giao dịch) thành ĐÚNG MỘT MẢNG JSON thuần (không markdown, không giải thích).',
-    `Hôm nay là ${today} (múi giờ Asia/Ho_Chi_Minh). Không trả ngày tương lai.`,
+    calendarPrompt(today),
     `Danh sách ví hiện có: [${walletList}]. Ví mặc định nếu không nhắc tới: "${defaultWallet.name}".`,
     `Danh mục INCOME: [${incomeCats}].`,
     `Danh mục EXPENSE: [${expenseCats}].`,
-    'Quy đổi tiền VND sang số nguyên dương: "45k" -> 45000, "1.5tr" -> 1500000, "1tr5" -> 1500000.',
     'Mỗi phần tử trong mảng JSON có dạng:',
     '{"type":"EXPENSE"|"INCOME"|"TRANSFER","amount":number,"date":"YYYY-MM-DD","walletName":string,"toWalletName":string,"categoryName":string,"note":string}',
     'Nếu tin nhắn KHÔNG chứa giao dịch tài chính nào, trả về [].',
@@ -395,37 +330,49 @@ export async function parseTransactionMessages(
       chat_template_kwargs: {
         enable_thinking: false,
       },
-    });
+    }, { signal: AbortSignal.timeout(8000) });
 
     const rawText = extractAiText(response);
 
     const items = extractRawItems(rawText);
+    const clauses = splitClauses(text);
+    // A length and its price describe one purchase even if the model split them.
+    if (items.length > 1 && clauses.length === 1 && moneyInClause(text).hasMeasurement) {
+      return fallbackParseTransactions(text, wallets, categories, today);
+    }
     const drafts: ParsedTransactionDraft[] = [];
-    for (const item of items) {
-      const normalized = normalizeAiDraft(
-        item,
-        text,
-        wallets,
-        categories,
-        defaultWallet,
-        today,
-      );
-      if (normalized) {
+    // Do not silently return a partial list, including when AI output was truncated.
+    if (items.length >= clauses.length && items.length <= MAX_BATCH_DRAFTS) {
+      let inherited: string | undefined;
+      for (const [i, item] of items.entries()) {
+        const clause = items.length === clauses.length ? clauses[i]! : text;
+        const date = transactionDate(clause, today);
+        if (date === null) return [];
+        const normalized = normalizeAiDraft(item, clause, wallets, categories, defaultWallet, today);
+        if (!normalized) break;
+        if (items.length === clauses.length) {
+          const { price, hasMeasurement } = moneyInClause(clause);
+          if (hasMeasurement && !price) return [];
+          const norm = normalizeVietnamese(clause);
+          if (!/\d|\b(tram|nghin|ngan|trieu|ty|cu)\b/.test(norm)) return [];
+          // Leave arithmetic (discounts, sharing a bill) to AI.
+          if (price && (hasMeasurement || /\d\s*m(?:\d+)?\b/i.test(clause)) &&
+              !/\b(chia|giam|hoan|moi nguoi|mot nua)\b/.test(norm)) {
+            normalized.amount = price.amount;
+          }
+          inherited = date ?? inherited;
+          if (inherited) normalized.date = inherited;
+        }
+        if (normalized.date > today) return [];
         drafts.push(normalized);
       }
-      if (drafts.length >= MAX_BATCH_DRAFTS) {
-        break;
-      }
-    }
-
-    if (drafts.length > 0) {
-      return drafts;
+      if (drafts.length && drafts.length === items.length) return drafts;
     }
   } catch (err) {
     console.warn(
       JSON.stringify({
         event: 'workers_ai_parse_fallback',
-        reason: err instanceof Error ? err.message : 'unknown',
+        reason: err instanceof Error ? err.name : 'unknown',
       }),
     );
   }
@@ -449,6 +396,7 @@ export async function parseTransactionMessage(
  * to stay fast and avoid call-stack limits on Cloudflare Workers.
  */
 export function bytesToBase64(bytes: Uint8Array): string {
+  if ('toBase64' in bytes && typeof bytes.toBase64 === 'function') return bytes.toBase64();
   const CHUNK_SIZE = 0x8000;
   let binary = '';
   for (let i = 0; i < bytes.length; i += CHUNK_SIZE) {
@@ -490,7 +438,7 @@ export async function transcribeVietnameseAudio(
     console.warn(
       JSON.stringify({
         event: 'workers_ai_whisper_failed',
-        reason: err instanceof Error ? err.message : 'unknown',
+        reason: err instanceof Error ? err.name : 'unknown',
       }),
     );
   }
@@ -528,7 +476,8 @@ export async function parseTransactionImage(
   const systemPrompt = [
     'Bạn là bộ phân tích hóa đơn và biên lai chuyển khoản tài chính cá nhân (đơn vị VND).',
     'Hãy đọc ảnh (hóa đơn bán lẻ, hóa đơn ăn uống, siêu thị, biên lai chuyển khoản ngân hàng hoặc ví điện tử) và trích xuất thành ĐÚNG MỘT MẢNG JSON thuần (không markdown, không giải thích).',
-    `Hôm nay là ${today} (múi giờ Asia/Ho_Chi_Minh). Không trả ngày tương lai; nếu không thấy ngày rõ ràng trên ảnh hoặc ngày lớn hơn hôm nay thì dùng "${today}".`,
+    calendarPrompt(today),
+    'Nếu không thấy ngày rõ ràng trên ảnh thì dùng ngày hôm nay.',
     `Danh sách ví hiện có: [${walletList}]. Ví mặc định nếu không xác định được: "${defaultWallet.name}".`,
     `Danh mục INCOME: [${incomeCats}].`,
     `Danh mục EXPENSE: [${expenseCats}].`,
@@ -597,7 +546,7 @@ export async function parseTransactionImage(
     console.warn(
       JSON.stringify({
         event: 'workers_ai_vision_parse_failed',
-        reason: err instanceof Error ? err.message : 'unknown',
+        reason: err instanceof Error ? err.name : 'unknown',
       }),
     );
   }
@@ -619,22 +568,15 @@ function fallbackEditSingleDraft(
   const updated: ParsedTransactionDraft = { ...draft };
   let changed = false;
 
-  const tokens = instruction.trim().split(/\s+/);
-  for (const token of tokens) {
-    if (/^\d{1,2}\/\d{1,2}(\/\d{2,4})?$/.test(token) || /^\d{4}-\d{2}-\d{2}$/.test(token)) {
-      continue;
-    }
-    const parsedAmount = parseVietnameseAmount(token);
-    if (parsedAmount !== null && Math.abs(parsedAmount) > 0) {
-      updated.amount = Math.abs(parsedAmount);
-      changed = true;
-      break;
-    }
+  const { price, ambiguous } = moneyInClause(instruction);
+  const date = transactionDate(instruction, today);
+  if (date === null || ambiguous) return null;
+  if (price) {
+    updated.amount = price.amount;
+    changed = true;
   }
-
-  if (hasDateHint(instruction)) {
-    const inferredDate = inferRelativeDate(instruction, today);
-    updated.date = inferredDate > today ? today : inferredDate;
+  if (date) {
+    updated.date = date;
     changed = true;
   }
 
@@ -683,6 +625,8 @@ export async function applyDraftEdit(
     return [];
   }
 
+  const editDate = transactionDate(instruction, today);
+  if (editDate === null) return [];
   const walletList = wallets.map((w) => w.name).join(', ');
   const incomeCats = categories
     .filter((c) => c.type === 'INCOME')
@@ -708,11 +652,10 @@ export async function applyDraftEdit(
   const systemPrompt = [
     'Bạn là trợ lý chỉnh sửa bản nháp giao dịch tài chính cá nhân (đơn vị VND).',
     'Người dùng gửi một yêu cầu chỉnh sửa cho danh sách giao dịch nháp hiện tại. Hãy áp dụng ĐÚNG các thay đổi người dùng yêu cầu, GIỮ NGUYÊN toàn bộ các trường không được nhắc tới, và trả về ĐÚNG MỘT MẢNG JSON thuần (không markdown, không giải thích).',
-    `Hôm nay là ${today} (múi giờ Asia/Ho_Chi_Minh). Không trả ngày tương lai.`,
+    calendarPrompt(today),
     `Danh sách ví hiện có: [${walletList}].`,
     `Danh mục INCOME: [${incomeCats}].`,
     `Danh mục EXPENSE: [${expenseCats}].`,
-    'Quy đổi tiền VND sang số nguyên dương: "45k" -> 45000, "1.5tr" -> 1500000, "1tr5" -> 1500000.',
     'Mỗi phần tử trong mảng JSON có dạng:',
     '{"type":"EXPENSE"|"INCOME"|"TRANSFER","amount":number,"date":"YYYY-MM-DD","walletName":string,"toWalletName":string,"categoryName":string,"note":string}',
   ].join('\n');
@@ -749,9 +692,11 @@ export async function applyDraftEdit(
         today,
       );
       if (normalized) {
-        if (normalized.date > today) {
-          normalized.date = today;
+        if (editDate && currentDrafts.length === 1) {
+          normalized.date = editDate;
+          if (!moneyInClause(instruction).price) normalized.amount = currentDrafts[0]!.amount;
         }
+        if (normalized.date > today) return [];
         drafts.push(normalized);
       }
       if (drafts.length >= MAX_BATCH_DRAFTS) {
@@ -759,14 +704,14 @@ export async function applyDraftEdit(
       }
     }
 
-    if (drafts.length > 0) {
+    if (drafts.length === currentDrafts.length) {
       return drafts;
     }
   } catch (err) {
     console.warn(
       JSON.stringify({
         event: 'workers_ai_edit_fallback',
-        reason: err instanceof Error ? err.message : 'unknown',
+        reason: err instanceof Error ? err.name : 'unknown',
       }),
     );
   }

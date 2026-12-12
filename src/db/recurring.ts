@@ -7,9 +7,9 @@ import {
   assertPositiveSafeInteger,
   assertTransactionType,
 } from '../utils/validation';
-import { findCategoryById } from './categories';
-import { createTransactionsBatch } from './transactions';
-import { findWalletById } from './wallets';
+import { findCategoryById, listCategories } from './categories';
+import { mapTransaction, type TransactionRow, validateTransactionInput } from './transactions';
+import { findWalletById, listWallets } from './wallets';
 
 interface RecurringRuleRow {
   id: string;
@@ -270,68 +270,58 @@ export async function processDueRecurringRules(
   const created: ProcessRecurringResult['created'] = [];
   const skipped: ProcessRecurringResult['skipped'] = [];
 
-  for (const rule of activeRules) {
-    if (rule.lastRunMonth && rule.lastRunMonth >= currentMonth) {
-      continue;
-    }
+  const due = activeRules.filter(rule =>
+    rule.lastRunMonth < currentMonth && dayNum >= effectiveDayOfMonth(rule.dayOfMonth, year, monthNum));
+  if (!due.length) return { created, skipped };
 
-    const dueDay = effectiveDayOfMonth(rule.dayOfMonth, year, monthNum);
-    if (dayNum < dueDay) {
-      continue;
-    }
-
-    const txDate = `${currentMonth}-${String(dueDay).padStart(2, '0')}`;
-    const due = 'id = ? AND is_active = 1 AND (last_run_month IS NULL OR last_run_month < ?)';
-    const markProcessed = () => db
-      .prepare(`UPDATE recurring_rules SET last_run_month = ?, updated_at = ? WHERE ${due}`)
-      .bind(currentMonth, nowIso(), rule.id, currentMonth);
-    const deterministicTxId = `rec-${rule.id.slice(0, 12)}-${currentMonth}`;
-
+  const [wallets, categories] = await Promise.all([listWallets(db), listCategories(db)]);
+  const walletMap = new Map(wallets.map(w => [w.id, w]));
+  const categoryMap = new Map(categories.map(c => [c.id, c]));
+  const byTx = new Map<string, RecurringRuleDetail>();
+  const candidates = [];
+  for (const rule of due) {
+    const day = effectiveDayOfMonth(rule.dayOfMonth, year, monthNum);
+    const date = `${currentMonth}-${String(day).padStart(2, '0')}`;
+    const id = `rec-${rule.id.slice(0, 12)}-${currentMonth}`;
     try {
-      const saved = await createTransactionsBatch(
-        db,
-        [
-          {
-            id: deterministicTxId,
-            date: txDate,
-            type: rule.type,
-            amount: rule.amount,
-            walletId: rule.walletId,
-            toWalletId: rule.toWalletId || undefined,
-            categoryId: rule.categoryId || undefined,
-            note: rule.note || rule.name,
-          },
-        ],
-        today,
-        {
-          existsSql: `SELECT 1 FROM recurring_rules WHERE ${due}`,
-          bindings: [rule.id, currentMonth],
-          write: markProcessed(),
-        },
-      );
-
-      if (saved[0]) {
-        created.push({ rule, transaction: saved[0] });
-      }
+      validateTransactionInput({ ...rule, id, date }, walletMap, categoryMap, today);
+      candidates.push({ id, date, ruleId: rule.id });
+      byTx.set(id, rule);
     } catch (err) {
-      if (err instanceof AppError && err.code === 'DUPLICATE_REQUEST') {
-        await markProcessed().run();
-        continue;
-      }
-      if (err instanceof AppError && err.code === 'CONFLICT') {
-        // A concurrent run may have committed after our duplicate check.
-        const processed = await db
-          .prepare('SELECT 1 FROM recurring_rules WHERE id = ? AND last_run_month >= ?')
-          .bind(rule.id, currentMonth)
-          .first();
-        if (processed) continue;
-      }
-      skipped.push({
-        rule,
-        reason: err instanceof AppError ? err.message : 'Lỗi không xác định',
-      });
+      if (!(err instanceof AppError)) throw err;
+      skipped.push({ rule, reason: err.message });
     }
   }
+  if (!candidates.length) return { created, skipped };
 
+  // Recheck eligibility under the batch lock. Existing IDs (even soft-deleted)
+  // repair a missing month marker but never generate another notification.
+  const payload = JSON.stringify(candidates);
+  const now = nowIso();
+  const eligible = 'is_active = 1 AND (last_run_month IS NULL OR last_run_month < ?)';
+  const insert = db.prepare(`
+    INSERT INTO transactions
+      (id, date, type, amount, wallet_id, to_wallet_id, category_id, note, created_at, updated_at)
+    SELECT json_extract(j.value, '$.id'), json_extract(j.value, '$.date'), r.type, r.amount,
+           r.wallet_id, r.to_wallet_id, r.category_id, COALESCE(NULLIF(r.note, ''), r.name), ?, ?
+    FROM json_each(?) j JOIN recurring_rules r ON r.id = json_extract(j.value, '$.ruleId')
+    WHERE ${eligible}
+    ON CONFLICT(id) DO NOTHING RETURNING *
+  `).bind(now, now, payload, currentMonth);
+  const mark = db.prepare(`
+    UPDATE recurring_rules SET last_run_month = ?, updated_at = ?
+    WHERE ${eligible} AND id IN (SELECT json_extract(value, '$.ruleId') FROM json_each(?))
+  `).bind(currentMonth, now, currentMonth, payload);
+
+  try {
+    const [inserted] = await db.batch<TransactionRow>([insert, mark]);
+    for (const row of inserted!.results) {
+      created.push({ rule: byTx.get(row.id)!, transaction: mapTransaction(row) });
+    }
+  } catch {
+    for (const candidate of candidates) {
+      skipped.push({ rule: byTx.get(candidate.id)!, reason: 'Không thể xác minh kết quả ghi lịch. Vui lòng kiểm tra lại.' });
+    }
+  }
   return { created, skipped };
 }

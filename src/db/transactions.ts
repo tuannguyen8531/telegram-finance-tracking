@@ -12,7 +12,7 @@ import { listCategories } from './categories';
 import { getTimezone } from './settings';
 import { listWallets } from './wallets';
 
-interface TransactionRow {
+export interface TransactionRow {
   id: string;
   date: string;
   type: TransactionType;
@@ -33,7 +33,7 @@ interface TransactionDetailRow extends TransactionRow {
   category_name: string | null;
 }
 
-function mapTransaction(row: TransactionRow): Transaction {
+export function mapTransaction(row: TransactionRow): Transaction {
   return {
     id: row.id,
     date: row.date,
@@ -81,7 +81,7 @@ interface ValidatedTransactionPayload {
   note: string;
 }
 
-function validateTransactionInput(
+export function validateTransactionInput(
   input: CreateTransactionInput,
   walletMap: Map<string, Wallet>,
   categoryMap: Map<string, Category>,

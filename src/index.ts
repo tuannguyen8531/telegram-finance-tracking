@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { runDailyCron, runEveningCron } from './cron';
 import { verifySchemaVersion } from './db/settings';
-import { handleTelegramUpdate, type TelegramUpdate } from './telegram/webhook';
+import { handleTelegramUpdate, UpdateRegistrationError, type TelegramUpdate } from './telegram/webhook';
 import type { AppEnv } from './types';
 import { timingSafeEqual } from './utils/crypto';
 
@@ -36,6 +36,10 @@ app.post('/telegram/webhook', async (c) => {
   try {
     await handleTelegramUpdate(c.env, c.executionCtx, update);
   } catch (err) {
+    // No handler ran yet. Telegram may safely retry the same update ID.
+    if (err instanceof UpdateRegistrationError) {
+      return c.json({ ok: false, error: 'STORAGE_UNAVAILABLE' }, 503);
+    }
     // Never log financial payloads or secrets in infrastructure error logs
     console.error(
       JSON.stringify({

@@ -1,3 +1,4 @@
+import { createRecurringRule, processDueRecurringRules } from '../src/db/recurring';
 import { expect, it } from 'vitest';
 import { getPlatformProxy, unstable_splitSqlQuery } from 'wrangler';
 import { createTransactionsBatch } from '../src/db/transactions';
@@ -42,6 +43,14 @@ it('local D1 migrates, rolls back a failed batch and imports 100 rows once', asy
     expect(await db.prepare('SELECT SUM(amount) AS total FROM transactions').first('total')).toBe(2000);
     await expect(createTransactionsBatch(db, inputs, date)).rejects.toMatchObject({ code: 'DUPLICATE_REQUEST' });
     expect(await count()).toBe(100);
+    for (let i = 0; i < 50; i++) {
+      await createRecurringRule(db, { name: 'Test ' + i, type: 'EXPENSE', amount: 10,
+        walletId: wallet.id, categoryId: category.id, dayOfMonth: 1 });
+    }
+    const runs = await Promise.all([processDueRecurringRules(db, date), processDueRecurringRules(db, date)]);
+    expect(runs.flatMap(r => r.skipped)).toEqual([]);
+    expect(runs.flatMap(r => r.created)).toHaveLength(50);
+    expect(await count()).toBe(150);
   } finally {
     await proxy.dispose();
   }

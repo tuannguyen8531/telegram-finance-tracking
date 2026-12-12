@@ -168,3 +168,61 @@ it('TG-03 keeps the button usable after SQL failure and never reports a committe
   await callback(data, 3);
   expect(rows()).toHaveLength(1);
 });
+
+it('returns 503 before registration so Telegram can retry, then processes the update once', async () => {
+  const data = 'confirm:' + await preview();
+  db.sqlite.exec("CREATE TRIGGER fail BEFORE INSERT ON telegram_processed_updates BEGIN SELECT RAISE(ABORT,'busy'); END");
+  expect((await callback(data)).status).toBe(503);
+  expect(rows()).toHaveLength(0);
+  db.sqlite.exec('DROP TRIGGER fail');
+  expect((await callback(data)).status).toBe(200);
+  await callback(data);
+  expect(rows()).toHaveLength(1);
+});
+
+it('serializes ten concurrent confirmations', async () => {
+  const data = 'confirm:' + await preview();
+  await Promise.all(Array.from({ length: 10 }, (_, i) => callback(data, i + 1)));
+  expect(rows()).toHaveLength(1);
+});
+
+it('previews text on quota errors and asks for clarification before creating incomplete drafts', async () => {
+  const env = {
+    DB: db, AI: { run: vi.fn().mockRejectedValue(new Error('quota')) } as unknown as Ai,
+    TELEGRAM_BOT_TOKEN: 'fake', TELEGRAM_CHAT_ID: '42',
+    TELEGRAM_WEBHOOK_SECRET: '',
+  };
+  const pending: Promise<unknown>[] = [];
+  const ctx = { waitUntil: (p: Promise<unknown>) => pending.push(p) } as unknown as ExecutionContext;
+  const send = (text: string, update_id: number) => worker.fetch(new Request('https://local/telegram/webhook', {
+    method: 'POST', body: JSON.stringify({ update_id,
+      message: { message_id: update_id, from: { id: 42 }, chat: { id: 42 }, text } }),
+  }), env, ctx);
+  await send('hôm trước mua đồ 40k', 1);
+  await send('phở 45k, cà phê, xăng 100k', 2);
+  expect(JSON.stringify(telegram.mock.calls)).toContain('DD/MM/YYYY');
+  expect(JSON.stringify(telegram.mock.calls)).toContain('cà phê');
+  expect(db.sqlite.prepare('SELECT * FROM telegram_pending_actions').all()).toHaveLength(0);
+  const queries = vi.spyOn(db, 'prepare');
+  await send('phở 45k, cà phê 25k', 3);
+  await Promise.all(pending);
+  expect(queries.mock.calls.length).toBeLessThanOrEqual(8);
+  expect(db.sqlite.prepare('SELECT * FROM telegram_pending_actions').all()).toHaveLength(1);
+  expect(rows()).toHaveLength(0);
+});
+
+it('reports a failure after registration without replaying the same callback', async () => {
+  const data = 'confirm:' + await preview();
+  const prepare = db.prepare.bind(db);
+  const spy = vi.spyOn(db, 'prepare').mockImplementation(sql => {
+    if (sql.includes('SELECT * FROM telegram_pending_actions')) throw new Error('storage unavailable');
+    return prepare(sql);
+  });
+  expect((await callback(data)).status).toBe(200);
+  spy.mockRestore();
+  expect(JSON.stringify(telegram.mock.calls)).toContain('kiểm tra sổ');
+  await callback(data);
+  expect(rows()).toHaveLength(0);
+  await callback(data, 2);
+  expect(rows()).toHaveLength(1);
+});

@@ -1,6 +1,6 @@
 # Phase 2.5 — An toàn dữ liệu và độ tin cậy của sổ thu chi
 
-**Trạng thái** — P0 đã kiểm chứng cục bộ và diễn tập Time Travel. P1 đã triển khai và kiểm chứng phục hồi cục bộ. P2 là đề xuất.
+**Trạng thái** — P0 đã kiểm chứng cục bộ và diễn tập Time Travel. P1 đã triển khai và kiểm chứng phục hồi cục bộ. P2 đã qua kiểm thử cục bộ. Cần đo lại CPU sau khi triển khai.
 
 **Tài liệu liên quan** — [Kế hoạch dự án](plan.md) · [Thiết kế dữ liệu](database.md)
 
@@ -45,9 +45,47 @@ Không thêm cron, R2, Google Drive API, tác vụ sao lưu trong CI hoặc lệ
 
 ### P2 — Ghi sổ ổn định trong hạn mức Free
 
-1. Thử các tình huống ở mục 3 với AI bị gián đoạn. Tin nhắn đơn giản như “phở 45k, cà phê 25k” vẫn phải ra bản xem trước đúng số tiền. Nếu chưa đủ thông tin, yêu cầu nhập lại. Không tự ghi khi chưa xác nhận.
-2. Đo CPU và số truy vấn cho một tin nhắn, một lô 100 dòng và nhiều lịch cùng đến hạn. Ghi riêng kết quả local và số đo trên Cloudflare. Chỉ tối ưu các luồng sát hạn mức hoặc đã gặp lỗi.
-3. Giữ chat riêng làm luồng mặc định. Xem xét Group và Topics ở giai đoạn sau nếu cần tách báo cáo khỏi tin nhắn ghi sổ. Thống nhất nơi nhận báo cáo và CSV trước khi bật nhóm.
+#### 2.5.10 — Nhập liệu tiếng Việt
+
+Bot gọi Gemma trước, truyền lịch theo múi giờ của sổ và đặt thời hạn 8 giây cho yêu cầu phân tích văn bản. Khi AI lỗi, hết quota hoặc trả dữ liệu không dùng được, bộ quy tắc thử phân tích lại. Bot chỉ tạo bản nháp để người dùng kiểm tra. Nếu chưa rõ ngày hoặc không nhận diện đủ các khoản phân tách bằng dấu phẩy có khoảng trắng, chấm phẩy hoặc xuống dòng, bot yêu cầu bổ sung.
+
+| Tin nhắn | Kết quả mong đợi với ngày tham chiếu 12/12/2026 |
+|---|---|
+| Thứ ba tuần trước mua đồ 40k | Chi 40.000đ ngày 01/12/2026, tuần bắt đầu thứ Hai |
+| Lương 40m | Thu 40.000.000đ, tương đương 40M, 40tr hoặc 40 củ |
+| Mua dây điện 40m hết 500k | Chi 500.000đ, giữ 40m là chiều dài |
+| 3 ngày trước mua đồ 2 triệu rưỡi | Chi 2.500.000đ ngày 09/12/2026 |
+| Hôm trước ăn phở 45k | Hỏi ngày cụ thể vì không xác định được ngày duy nhất |
+| Phở 45k, cà phê, xăng 100k | Hỏi lại số tiền cà phê trước khi tạo bản nháp |
+
+Các cụm đầu và cuối tháng trước được hiểu là ngày đầu và cuối tháng. Phân biệt mét với triệu dựa vào ngữ cảnh và từ khóa, nên kiểm tra ngày, số tiền và loại giao dịch trên bản xem trước. Khi giọng nói hoặc ảnh không đọc được, có thể gửi lại bằng chữ. Group và Topics nằm ngoài P2.
+
+#### 2.5.11 — CPU Worker
+
+Ngày 12/12/2026, truy vấn Cloudflare Analytics cho bản đang chạy trước P2 trong 24 giờ ghi nhận 35 lượt thành công. CPU P50 là 3,541 ms, P99 là 22,245 ms. Đây là thống kê toàn Worker, chưa đủ để quy kết cho từng chức năng. P2 tái sử dụng bộ định dạng ngày và dùng bộ mã hóa Base64 tích hợp nếu runtime hỗ trợ.
+
+Sau triển khai, so sánh CPU P50, P99 và số lượt vượt giới hạn trên cùng khoảng thời gian. Kiểm tra riêng các sự kiện webhook và cron trong Workers Observability, nhất là nhập CSV, báo cáo và xử lý ảnh. Không ghi nội dung tin nhắn, SQL chứa dữ liệu người dùng hay token vào log.
+
+#### 2.5.12 và 2.5.13 — D1 và thử tải
+
+[Kiểm thử tải](../tests/load.test.ts) đếm số lần chuẩn bị câu SQL cho riêng hàm xử lý lịch. Đây là số đo cục bộ, không phải chỉ số tính quota của Cloudflare.
+
+| Số lịch đến hạn | Trước P2 | Sau P2 |
+|---:|---:|---:|
+| 5 | 26 | 5 |
+| 10 | 51 | 5 |
+| 20 | 101 | 5 |
+| 50 | 251 | 5 |
+
+Đọc lịch, ví và danh mục một lần. Hai câu ghi chạy cùng một batch. Lịch không hợp lệ được loại trước khi ghi. Lỗi SQL làm hoàn tác cả lô hợp lệ. Chỉ các dòng vừa thêm mới được thông báo. Xác nhận lô nhiều tháng lấy ngân sách trong một truy vấn.
+
+Đã thử 10.000 giao dịch, 20 ví, 100 danh mục, 30 ngân sách, nhập CSV 100 dòng và xuất 5.000 dòng trên SQLite. D1 cục bộ kiểm tra hai lượt chạy đồng thời cho 50 lịch. Các bài thử không đảm bảo thời gian CPU của production.
+
+#### 2.5.14 — Gián đoạn dịch vụ
+
+Nếu D1 lỗi ở bước đăng ký update, webhook trả HTTP 503 để Telegram có thể gửi lại. Sau khi đã nhận xử lý, bot tránh phát lại lệnh có thể đã ghi tiền. Nếu lưu bản nháp thất bại, có thể bấm xác nhận lại. Khi đã ghi nhưng phản hồi chi tiết lỗi, bot thử thông báo đã ghi. Nếu Telegram cũng gián đoạn, nên kiểm tra sổ trước khi nhập lại.
+
+Chạy `npm run typecheck` và `npm test` với Node 24. Kiểm thử dùng AI và Telegram giả lập, có 20 lượt AI lỗi liên tiếp và 10 xác nhận đồng thời. Dùng `npx wrangler deploy --dry-run` để kiểm tra đóng gói.
 
 ## 3. Ma trận kiểm thử
 
