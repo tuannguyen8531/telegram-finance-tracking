@@ -1,5 +1,5 @@
 import { listBudgetsWithUsage } from './db/budgets';
-import { pruneExpiredPendingActions } from './db/pending';
+import { pruneExpiredPendingActions, pruneOldProcessedUpdates } from './db/pending';
 import { processDueRecurringRules } from './db/recurring';
 import { getSetting, getTimezone, setSetting } from './db/settings';
 import { getPeriodSummary, listTransactions } from './db/transactions';
@@ -148,6 +148,9 @@ export async function runDailyCron(env: AppEnv, overrideToday?: string): Promise
     }
   }
 
-  // 3. Cleanup expired pending confirmations
-  await pruneExpiredPendingActions(env.DB);
+  // 3. Cleanup expired pending confirmations and old webhook deduplication rows (> 30 days)
+  await Promise.all([
+    pruneExpiredPendingActions(env.DB),
+    pruneOldProcessedUpdates(env.DB, 30),
+  ]);
 }

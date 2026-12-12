@@ -184,3 +184,14 @@ export async function tryMarkUpdateProcessed(
     .run();
   return (result.meta?.changes ?? 0) > 0;
 }
+
+export async function pruneOldProcessedUpdates(
+  db: D1Database,
+  retentionDays = 30,
+): Promise<void> {
+  const cutoff = new Date(Date.now() - retentionDays * 86_400_000).toISOString();
+  await db
+    .prepare('DELETE FROM telegram_processed_updates WHERE processed_at < ?')
+    .bind(cutoff)
+    .run();
+}
