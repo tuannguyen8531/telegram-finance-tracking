@@ -23,9 +23,9 @@ let categoryId: string;
 const wallet = { type: 'CASH' as const, openingBalance: 1000, openedOn: '2026-01-01' };
 const expense = () => ({ date, walletId, categoryId, type: 'EXPENSE' as const, amount: 100 });
 const rows = () => db.sqlite.prepare('SELECT * FROM transactions').all();
-const telegram = vi.fn(
-  async (_input: RequestInfo | URL, _init?: RequestInit) => Response.json({ ok: true, result: true }),
-);
+const defaultTelegramFetch = async (_input: RequestInfo | URL, _init?: RequestInit) =>
+  Response.json({ ok: true, result: true });
+const telegram = vi.fn(defaultTelegramFetch);
 
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -38,7 +38,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   db.close();
-  telegram.mockClear();
+  telegram.mockReset().mockImplementation(defaultTelegramFetch);
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -251,13 +251,14 @@ it('distinguishes closed drafts and never replaces a saved receipt with a cancel
 
 it('does not mark monthly backup complete when sendDocument fails, and retries next day', async () => {
   await createTransaction(db, expense());
-  const env = {
+  const env: AppEnv = {
     DB: db,
     AI: {} as Ai,
     TELEGRAM_BOT_TOKEN: 'fake',
     TELEGRAM_CHAT_ID: '42',
     TELEGRAM_ALLOWED_USER_ID: '7',
-  } as AppEnv;
+    TELEGRAM_WEBHOOK_SECRET: '',
+  };
 
   telegram.mockImplementation(async (input) => {
     if (String(input).endsWith('/sendDocument')) {
@@ -272,6 +273,43 @@ it('does not mark monthly backup complete when sendDocument fails, and retries n
   telegram.mockImplementation(async () => Response.json({ ok: true, result: { message_id: 2 } }));
   await runDailyCron(env, '2026-03-02');
   expect(await getSetting(db, 'lastMonthlyBackupMonth')).toBe('2026-02');
+});
+
+it('handles sendDocument timeout without aborting daily cron cleanup', async () => {
+  await createTransaction(db, expense());
+  const expired = await preview(-10);
+
+  const env: AppEnv = {
+    DB: db,
+    AI: {} as Ai,
+    TELEGRAM_BOT_TOKEN: 'fake',
+    TELEGRAM_CHAT_ID: '42',
+    TELEGRAM_ALLOWED_USER_ID: '7',
+    TELEGRAM_WEBHOOK_SECRET: '',
+  };
+
+  const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+  const timeoutSpy = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => realTimeout(10));
+  telegram.mockImplementation((input, init) => {
+    if (String(input).endsWith('/sendDocument')) {
+      expect(init?.signal).toBeInstanceOf(AbortSignal);
+      return new Promise<Response>((_resolve, reject) => {
+        init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason), { once: true });
+      });
+    }
+    return Promise.resolve(Response.json({ ok: true, result: { message_id: 1 } }));
+  });
+
+  try {
+    await expect(runDailyCron(env, '2026-03-01')).resolves.toBeUndefined();
+  } finally {
+    timeoutSpy.mockRestore();
+  }
+  expect(await getSetting(db, 'lastMonthlyBackupMonth')).toBeNull();
+  const remainingPending = db.sqlite
+    .prepare('SELECT COUNT(*) AS count FROM telegram_pending_actions WHERE id = ?')
+    .get(expired) as { count: number };
+  expect(remainingPending.count).toBe(0);
 });
 
 it('attaches an AbortSignal timeout to every TelegramClient fetch call', async () => {

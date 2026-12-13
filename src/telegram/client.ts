@@ -288,11 +288,22 @@ export class TelegramClient {
       form.append('caption', caption);
     }
 
-    const res = await fetch(`${this.baseUrl}/sendDocument`, {
-      method: 'POST',
-      body: form,
-      signal: AbortSignal.timeout(TELEGRAM_FILE_TIMEOUT_MS),
-    });
+    let res: Response;
+    try {
+      res = await fetch(`${this.baseUrl}/sendDocument`, {
+        method: 'POST',
+        body: form,
+        signal: AbortSignal.timeout(TELEGRAM_FILE_TIMEOUT_MS),
+      });
+    } catch (err) {
+      console.error(
+        JSON.stringify({
+          event: 'telegram_send_document_failed',
+          reason: err instanceof Error ? err.name : 'UnknownError',
+        }),
+      );
+      return false;
+    }
 
     if (!res.ok) {
       console.error(
