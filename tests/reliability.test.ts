@@ -1,15 +1,18 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { runDailyCron } from '../src/cron';
 import { listBudgetsWithUsage, upsertBudget } from '../src/db/budgets';
 import { listCategories } from '../src/db/categories';
 import { createDebt, settleDebt } from '../src/db/debts';
 import { createPendingAction } from '../src/db/pending';
 import { createRecurringRule, processDueRecurringRules } from '../src/db/recurring';
+import { getSetting } from '../src/db/settings';
 import {
   createTransaction, createTransactionsBatch, restoreTransaction,
   softDeleteTransaction, updateTransaction,
 } from '../src/db/transactions';
 import { createWallet, listWalletsWithBalances } from '../src/db/wallets';
 import worker from '../src/index';
+import { TelegramClient } from '../src/telegram/client';
 import type { AppEnv } from '../src/types';
 import { createTestDb, type MockD1Database } from './helpers/mock-d1';
 
@@ -20,7 +23,9 @@ let categoryId: string;
 const wallet = { type: 'CASH' as const, openingBalance: 1000, openedOn: '2026-01-01' };
 const expense = () => ({ date, walletId, categoryId, type: 'EXPENSE' as const, amount: 100 });
 const rows = () => db.sqlite.prepare('SELECT * FROM transactions').all();
-const telegram = vi.fn(async () => Response.json({ ok: true, result: true }));
+const telegram = vi.fn(
+  async (_input: RequestInfo | URL, _init?: RequestInit) => Response.json({ ok: true, result: true }),
+);
 
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -242,4 +247,49 @@ it('distinguishes closed drafts and never replaces a saved receipt with a cancel
   await callback('confirm:' + await preview(-1), 5);
   expect(JSON.stringify(telegram.mock.calls)).toContain('đã hết hạn');
   expect(rows()).toHaveLength(1);
+});
+
+it('does not mark monthly backup complete when sendDocument fails, and retries next day', async () => {
+  await createTransaction(db, expense());
+  const env = {
+    DB: db,
+    AI: {} as Ai,
+    TELEGRAM_BOT_TOKEN: 'fake',
+    TELEGRAM_CHAT_ID: '42',
+    TELEGRAM_ALLOWED_USER_ID: '7',
+  } as AppEnv;
+
+  telegram.mockImplementation(async (input) => {
+    if (String(input).endsWith('/sendDocument')) {
+      return new Response('server error', { status: 500 });
+    }
+    return Response.json({ ok: true, result: { message_id: 1 } });
+  });
+
+  await runDailyCron(env, '2026-03-01');
+  expect(await getSetting(db, 'lastMonthlyBackupMonth')).toBeNull();
+
+  telegram.mockImplementation(async () => Response.json({ ok: true, result: { message_id: 2 } }));
+  await runDailyCron(env, '2026-03-02');
+  expect(await getSetting(db, 'lastMonthlyBackupMonth')).toBe('2026-02');
+});
+
+it('attaches an AbortSignal timeout to every TelegramClient fetch call', async () => {
+  const client = new TelegramClient('fake');
+  await client.sendMessage('42', 'hello');
+  await client.editMessageText('42', 1, 'updated');
+  await client.answerCallbackQuery('cb1', 'ok');
+  expect(await client.sendDocument('42', 'backup.csv', 'a,b\n1,2')).toBe(true);
+
+  const callsBeforeDownload = telegram.mock.calls.length;
+  telegram
+    .mockResolvedValueOnce(Response.json({ ok: true, result: { file_path: 'doc/a.jpg', file_size: 4 } }))
+    .mockResolvedValueOnce(new Response(new Uint8Array([1, 2, 3, 4])));
+  const downloaded = await client.downloadFile('file-1');
+  expect(downloaded?.bytes).toEqual(new Uint8Array([1, 2, 3, 4]));
+  expect(telegram.mock.calls.length).toBe(callsBeforeDownload + 2);
+
+  for (const [, init] of telegram.mock.calls) {
+    expect(init?.signal).toBeInstanceOf(AbortSignal);
+  }
 });

@@ -6,6 +6,7 @@ import type { AppEnv } from './types';
 import { timingSafeEqual } from './utils/crypto';
 
 const app = new Hono<{ Bindings: AppEnv }>();
+let warnedMissingWebhookSecret = false;
 
 app.get('/health', async (c) => {
   try {
@@ -24,6 +25,9 @@ app.post('/telegram/webhook', async (c) => {
     if (!valid) {
       return c.json({ ok: false, error: 'UNAUTHORIZED' }, 401);
     }
+  } else if (!warnedMissingWebhookSecret) {
+    warnedMissingWebhookSecret = true;
+    console.warn(JSON.stringify({ event: 'telegram_webhook_secret_missing' }));
   }
 
   let update: TelegramUpdate;

@@ -14,6 +14,8 @@ export interface DownloadedTelegramFile {
 }
 
 const DEFAULT_MAX_FILE_BYTES = 4 * 1024 * 1024;
+const TELEGRAM_API_TIMEOUT_MS = 10_000;
+const TELEGRAM_FILE_TIMEOUT_MS = 20_000;
 
 function inferImageMimeType(filePath: string, headerContentType: string | null): string {
   const lower = filePath.toLowerCase();
@@ -139,6 +141,7 @@ export class TelegramClient {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(TELEGRAM_API_TIMEOUT_MS),
     });
 
     if (!res.ok) {
@@ -184,6 +187,7 @@ export class TelegramClient {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(TELEGRAM_API_TIMEOUT_MS),
     });
 
     if (!res.ok) {
@@ -207,6 +211,7 @@ export class TelegramClient {
   ): Promise<DownloadedTelegramFile | null> {
     const metaRes = await fetch(
       `${this.baseUrl}/getFile?file_id=${encodeURIComponent(fileId)}`,
+      { signal: AbortSignal.timeout(TELEGRAM_API_TIMEOUT_MS) },
     );
     if (!metaRes.ok) {
       console.error(
@@ -230,7 +235,9 @@ export class TelegramClient {
       return null;
     }
 
-    const fileRes = await fetch(`${this.fileBaseUrl}/${filePath}`);
+    const fileRes = await fetch(`${this.fileBaseUrl}/${filePath}`, {
+      signal: AbortSignal.timeout(TELEGRAM_FILE_TIMEOUT_MS),
+    });
     if (!fileRes.ok) {
       console.error(
         JSON.stringify({
@@ -260,6 +267,7 @@ export class TelegramClient {
         callback_query_id: callbackQueryId,
         text,
       }),
+      signal: AbortSignal.timeout(TELEGRAM_API_TIMEOUT_MS),
     });
   }
 
@@ -268,7 +276,7 @@ export class TelegramClient {
     filename: string,
     content: string,
     caption?: string,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const form = new FormData();
     form.append('chat_id', String(chatId));
     form.append(
@@ -283,6 +291,7 @@ export class TelegramClient {
     const res = await fetch(`${this.baseUrl}/sendDocument`, {
       method: 'POST',
       body: form,
+      signal: AbortSignal.timeout(TELEGRAM_FILE_TIMEOUT_MS),
     });
 
     if (!res.ok) {
@@ -292,6 +301,9 @@ export class TelegramClient {
           status: res.status,
         }),
       );
+      return false;
     }
+
+    return true;
   }
 }

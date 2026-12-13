@@ -1,6 +1,6 @@
 # Telegram Finance Tracking
 
-Ứng dụng quản lý thu chi cá nhân chạy trên **Cloudflare Workers + D1 (SQLite) + Workers AI**, thao tác trực tiếp qua **Telegram Bot** (Phase 1 — Backend & Bot, chưa dựng giao diện Web).
+Ứng dụng quản lý thu chi cá nhân chạy trên **Cloudflare Workers + D1 (SQLite) + Workers AI**, thao tác trực tiếp qua **Telegram Bot** (Phase 1 – Phase 2.5 — Backend & Bot, chưa dựng giao diện Web).
 
 ## Tài liệu dự án
 
@@ -9,9 +9,9 @@
 - [Phase 2.5 — Kiểm thử, phục hồi và ghi sổ tiếng Việt](docs/phase-2.5.md)
 - [Sao lưu D1 thủ công và kiểm tra bản phục hồi](docs/backup-restore.md)
 
-## Tính năng hiện có (Phase 1)
+## Tính năng hiện có (Phase 1 – Phase 2.5)
 
-- **Cơ sở dữ liệu D1 chuẩn 5 bảng:** `wallets`, `categories` (seed sẵn 13 danh mục thu/chi), `transactions` (soft delete, khôi phục, optimistic locking qua `revision`, idempotency), `budgets` (unique active theo tháng/danh mục, 3 trạng thái `WITHIN` / `REACHED` / `EXCEEDED`), `settings`.
+- **Cơ sở dữ liệu D1 (10 bảng):** 5 bảng sổ cái cốt lõi (`wallets`, `categories` seed sẵn 13 danh mục thu/chi, `transactions` hỗ trợ soft delete, khôi phục, optimistic locking qua `revision` và idempotency, `budgets` unique active theo tháng/danh mục với 3 trạng thái `WITHIN` / `REACHED` / `EXCEEDED`, `settings`) cùng 5 bảng mở rộng & vận hành (`recurring_rules`, `quick_templates`, `debts`, `telegram_pending_actions`, `telegram_processed_updates`).
 - **Nhập 1 hoặc nhiều giao dịch bằng tiếng Việt tự nhiên (Workers AI):**
   - Sử dụng mô hình `@cf/google/gemma-4-26b-a4b-it` (`enable_thinking: false`) kèm bộ phân tích dự phòng (`fallbackParseTransactions`) hỗ trợ cả viết tắt (`45k`, `1.5tr`, `1tr5`, `40m`, `1m5`, `40 củ`) và dấu câu cuối dòng (`"Mua truyện 60k."`).
   - Khi tạo bản nháp, bot gọi AI trước, đối chiếu ngày tương đối như “thứ ba tuần trước” theo tuần bắt đầu từ thứ Hai. Với “mua dây điện 40m hết 500k”, khoản chi là 500.000đ. Hãy kiểm tra ngày và số tiền trước khi bấm lưu.

@@ -80,6 +80,7 @@ export async function runDailyCron(env: AppEnv, overrideToday?: string): Promise
 
     if (lastBackup !== prevMonth) {
       const txs = await listTransactions(env.DB, { month: prevMonth, limit: 5000 });
+      let backupSent = true;
 
       if (txs.length > 0) {
         const summary = await getPeriodSummary(env.DB, { month: prevMonth });
@@ -110,7 +111,7 @@ export async function runDailyCron(env: AppEnv, overrideToday?: string): Promise
           t.revision,
         ]);
         const csv = buildCsv(headers, rows);
-        await tg.sendDocument(
+        backupSent = await tg.sendDocument(
           chatId,
           `finance-backup-${prevMonth}.csv`,
           csv,
@@ -118,7 +119,9 @@ export async function runDailyCron(env: AppEnv, overrideToday?: string): Promise
         );
       }
 
-      await setSetting(env.DB, 'lastMonthlyBackupMonth', prevMonth);
+      if (backupSent) {
+        await setSetting(env.DB, 'lastMonthlyBackupMonth', prevMonth);
+      }
     }
   }
 
