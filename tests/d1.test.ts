@@ -51,14 +51,14 @@ it('local D1 migrates, rolls back a failed batch and imports 100 rows once', asy
     expect(await transactionMetric(db, {
       operation: 'SUM', type: 'EXPENSE', fromDate: date, toDate: date,
       keyword: 'AN UONG', categoryIds: [category.id], walletId: wallet.id,
-    })).toEqual({ value: 2000 });
+    })).toEqual({ value: 2000, count: 100, total: 2000 });
     expect(await transactionMetric(db, {
       operation: 'COUNT', type: 'EXPENSE', fromDate: date, toDate: date,
       keyword: 'Cà phê, ăn uống, đi du lịch, giày dép',
-    })).toEqual({ value: 0 });
+    })).toEqual({ value: 0, count: 0, total: 0 });
     expect(await transactionMetric(db, {
       operation: 'COUNT', type: 'EXPENSE', fromDate: date, toDate: date, keyword: 'cà phê',
-    })).toEqual({ value: 100 });
+    })).toEqual({ value: 100, count: 100, total: 2000 });
     const ids = new Set<string>();
     let cursor = 0;
     for (let i = 0; i < 10; i++) {

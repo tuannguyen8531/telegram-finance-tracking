@@ -41,6 +41,8 @@ function noteFilter(keyword: string): string {
 
 export interface Metric {
   value: number | null;
+  count?: number;
+  total?: number;
   item?: { date: string; note: string; category: string; wallet: string; destination: string | null };
 }
 
@@ -84,9 +86,15 @@ export async function transactionMetric(db: D1Database, q: TransactionQuery): Pr
     COUNT: 'COUNT(*)',
     AVG: 'ROUND(AVG(t.amount))',
   }[q.operation];
-  const row = await db.prepare(`SELECT ${expression} AS value FROM transactions t WHERE ${where}`)
-    .bind(...values).first<{ value: number | null }>();
-  if (!row || (row.value !== null && !Number.isSafeInteger(row.value))) {
+  const row = await db.prepare(
+    `SELECT ${expression} AS value, COUNT(*) AS count, COALESCE(SUM(t.amount), 0) AS total FROM transactions t WHERE ${where}`,
+  ).bind(...values).first<{ value: number | null; count: number; total: number }>();
+  if (
+    !row
+    || (row.value !== null && !Number.isSafeInteger(row.value))
+    || !Number.isSafeInteger(row.count)
+    || !Number.isSafeInteger(row.total)
+  ) {
     throw new AppError('STORAGE_ERROR', 'Không thể xác định kết quả chính xác cho khoảng thời gian này.');
   }
   return row;

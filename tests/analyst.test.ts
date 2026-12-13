@@ -53,11 +53,13 @@ it('sums old note matches, excludes transfers, income and deleted rows and narra
   const answer = await ask(
     { ...sum, keyword: 'cà phê' },
     'Từ đầu năm đến nay tôi uống cà phê hết bao nhiêu?',
-    'Từ đầu năm đến nay bạn đã chi 60.000 đ cho cà phê.',
+    'Từ đầu năm đến nay bạn đã chi 60.000 đ cho 2 giao dịch cà phê.',
   );
-  expect(answer).toContain('Từ đầu năm đến nay bạn đã chi 60.000 đ cho cà phê.');
-  expect(answer).toContain('Tổng: 60.000 đ');
-  expect(answer).toContain('01/01/2026 đến 13/12/2026');
+  expect(answer).toBe('Từ đầu năm đến nay bạn đã chi 60.000 đ cho 2 giao dịch cà phê.');
+  const narratedFacts = JSON.parse(run.mock.calls[1]![1].messages[1].content).facts;
+  expect(narratedFacts).toContain('Tổng: 60.000 đ');
+  expect(narratedFacts).toContain('Số giao dịch: 2');
+  expect(narratedFacts).toContain('01/01/2026 đến 13/12/2026');
   expect(run).toHaveBeenCalledTimes(2);
   expect(JSON.stringify(run.mock.calls)).not.toContain('Ghi chú riêng tư');
   expect(JSON.stringify(run.mock.calls)).not.toContain('CÀ PHÊ sáng');
@@ -82,7 +84,9 @@ it('computes extrema, counts and averages over matching rows', async () => {
   expect(max).toContain('150.000 đ');
   expect(max).toContain('Bữa tối');
   expect(await ask({ ...sum, operation: 'MIN', category: 'Ăn uống' })).toContain('20.000 đ');
-  expect(await ask({ ...sum, operation: 'COUNT', amount: 10000 })).toContain('Số giao dịch: 30');
+  const count = await ask({ ...sum, operation: 'COUNT', amount: 10000 });
+  expect(count).toContain('Số giao dịch: 30');
+  expect(count).toContain('Tổng: 300.000 đ');
   expect(await ask({ ...sum, operation: 'AVG', keyword: 'cà phê' })).toContain('30.000 đ');
   expect(await ask({ ...sum, operation: 'MAX', keyword: 'không có' })).toContain('Không có giao dịch');
   expect(await ask({ ...sum, type: 'TRANSFER', wallet: 'VCB' })).toContain('700.000 đ');
