@@ -991,6 +991,7 @@ export async function handleSlashCommand(
               'Ví dụ:',
               '/ask tháng này ăn uống có tăng so với tháng trước không?',
               '/ask tuần này khoản nào tốn tiền nhất?',
+              '/ask từ đầu năm đến nay uống cà phê hết bao nhiêu?',
             ].join('\n'),
           );
           return;

@@ -29,6 +29,7 @@ function loadEnvVars() {
 }
 
 const BOT_COMMANDS = [
+  { command: 'add', description: 'Tạo bản nháp một hoặc nhiều giao dịch để xác nhận' },
   { command: 'balance', description: 'Xem số dư các ví và tổng tài sản' },
   { command: 'today', description: 'Tổng kết thu chi hôm nay' },
   { command: 'day', description: 'Tổng kết và chi tiết giao dịch theo ngày (DD/MM/YYYY)' },

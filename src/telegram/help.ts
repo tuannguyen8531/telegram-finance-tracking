@@ -1,7 +1,7 @@
 import { groupHelp } from './management';
 
 const topics = [
-  ['Ghi giao dịch', 'Nhắn số tiền và nội dung, gửi ảnh hóa đơn hoặc tin nhắn thoại.',
+  ['Ghi giao dịch', 'Nhắn số tiền và nội dung, gửi ảnh hóa đơn hoặc tin nhắn thoại.\nDùng /add để yêu cầu ghi giao dịch.\n/add Tiền ăn 40k',
     'Ăn tối 40k\nNhận lương 20m vào VCB\nChuyển 2tr từ VCB sang Tiền mặt\nPhở 45k, cà phê 25k',
     'Kiểm tra ngày, số tiền và ví. Trả lời tin nhắn để sửa rồi chọn Lưu giao dịch.'],
   ['Ví', groupHelp('/wallet'), 'Xem nhanh bằng /balance.',
@@ -23,7 +23,8 @@ const topics = [
   ['Vay và cho vay', '/debt\n/debt all\n/debt add <loại> | <người> | <số tiền> | <ví> [| <ghi chú>] [| <hạn trả>]\n/debt settle <mã>\n/debt delete <mã>',
     'LENT: Cho vay\nBORROWED: Đi vay\nTất toán sẽ tự ghi giao dịch vào ví.'],
   ['Nhập và xuất CSV', '/export [tháng]', 'Gửi tệp CSV để nhập tối đa 100 dòng mỗi lần. Kiểm tra bản nháp trước khi lưu.'],
-  ['Hỏi về sổ', '/ask <câu hỏi>', 'Ví dụ: /ask Tháng này chi tiêu cho ăn uống bao nhiêu?'],
+  ['Hỏi về sổ', 'Nhắn câu hỏi trực tiếp hoặc dùng /ask để yêu cầu phân tích. Bot chỉ đọc dữ liệu sổ.\n/ask <câu hỏi>', '/ask Tháng này chi cho ăn uống bao nhiêu?\n/ask Từ đầu năm đến nay uống cà phê hết bao nhiêu?\n/ask Khoản chi lớn nhất tháng trước là gì?',
+    'Kiểm tra thời gian và bộ lọc trong kết quả. Khi tìm theo ghi chú, bot chỉ tính các khoản có chứa từ khóa.'],
 ] as const;
 
 export function helpPage(key: string) {
@@ -38,7 +39,7 @@ export function helpPage(key: string) {
   for (let i = 0; i < buttons.length; i += 2) rows.push(buttons.slice(i, i + 2));
   return {
     text: start
-      ? 'Sổ thu chi cá nhân\n\nNếu chưa có ví, hãy tạo ví đầu tiên:\n/wallet add Tiền mặt | CASH | 0\n\nThử nhắn “Ăn tối 40k” hoặc gửi ảnh hóa đơn. Kiểm tra bản nháp trước khi lưu.'
+      ? 'Sổ thu chi cá nhân\n\nNếu chưa có ví, hãy tạo ví đầu tiên:\n/wallet add Tiền mặt | CASH | 0\n\nThử nhắn “Ăn tối 40k” hoặc hỏi “Tháng này chi bao nhiêu?”. Kiểm tra bản nháp trước khi lưu.\n\n/add Tiền ăn 40k\n/ask Hôm nay chi bao nhiêu?'
       : 'Hướng dẫn sử dụng\n\nChọn nội dung bạn muốn xem.',
     inlineKeyboard: start ? [rows[0]!, [{ text: 'Tất cả hướng dẫn', callback_data: 'help:all' }]] : rows,
   };

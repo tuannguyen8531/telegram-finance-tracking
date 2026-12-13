@@ -32,6 +32,16 @@ export async function createPendingAction<T>(
   return id;
 }
 
+// Only one of the two buttons can consume this message, even with concurrent callbacks.
+export async function takeIntentChoice(db: D1Database, id: string, chatId: string): Promise<string | null> {
+  const row = await db.prepare(
+    `DELETE FROM telegram_pending_actions
+     WHERE id = ? AND chat_id = ? AND action_type = 'CHOOSE_INTENT' AND expires_at >= ?
+     RETURNING payload_json`,
+  ).bind(id, chatId, nowIso()).first<{ payload_json: string }>();
+  return row ? JSON.parse(row.payload_json).text : null;
+}
+
 export async function getPendingAction<T>(
   db: D1Database,
   id: string,

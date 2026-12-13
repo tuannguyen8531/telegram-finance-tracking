@@ -1,3 +1,4 @@
+import { detectIntent } from '../ai/intent';
 import { managementPrompt, managementReply, walletEditPrompt } from './management';
 import { navigateBrowser } from './pagination';
 import { helpPage } from './help';
@@ -20,6 +21,7 @@ import {
   getPendingAction,
   pendingConfirmation,
   pruneExpiredPendingActions,
+  takeIntentChoice,
   tryMarkUpdateProcessed,
   updatePendingAction,
 } from '../db/pending';
@@ -252,6 +254,21 @@ async function processRegisteredUpdate(
     const [action, token, param] = data.split(':');
     if (!token) {
       await tg.answerCallbackQuery(cb.id, 'Yêu cầu không hợp lệ.');
+      return;
+    }
+
+    if (action === 'intent' && (param === 'add' || param === 'ask')) {
+      const input = await takeIntentChoice(env.DB, token, chatId);
+      if (!input) {
+        await tg.answerCallbackQuery(cb.id, 'Lựa chọn đã hết hạn hoặc đã được xử lý.');
+        return;
+      }
+      // The choice was already consumed. A failed UI acknowledgement must not lose it.
+      await Promise.allSettled([
+        tg.answerCallbackQuery(cb.id),
+        tg.editMessageText(chatId, messageId, param === 'ask' ? 'Đã chọn hỏi về sổ.' : 'Đã chọn ghi giao dịch.'),
+      ]);
+      await routeText(env, ctx, tg, chatId, input, param);
       return;
     }
 
@@ -964,11 +981,51 @@ async function processRegisteredUpdate(
     return;
   }
 
-  // 2b. Handle incoming text messages
   const text = (message.text ?? '').trim();
+  const add = /^\/add(?:@\w+)?(?=\s|$)/i.exec(text);
+  if (add) {
+    const input = text.slice(add[0].length).trim();
+    if (!input) {
+      await tg.sendMessage(chatId, 'Cú pháp: /add <giao dịch>\nVí dụ: /add Tiền ăn 40k');
+      return;
+    }
+    await routeText(env, ctx, tg, chatId, input, 'add');
+    return;
+  }
   const command = text.startsWith('/') ? text : managementReply(message.reply_to_message, env.TELEGRAM_BOT_TOKEN, text);
   if (command) {
     await handleSlashCommand(env.DB, env.AI, tg, chatId, command);
+    return;
+  }
+  await routeText(env, ctx, tg, chatId, text, 'auto', message.reply_to_message?.message_id);
+}
+
+async function routeText(
+  env: AppEnv,
+  ctx: Pick<ExecutionContext, 'waitUntil'>,
+  tg: TelegramClient,
+  chatId: string,
+  text: string,
+  mode: 'auto' | 'add' | 'ask',
+  repliedToId?: number,
+): Promise<void> {
+  const pending = repliedToId
+    ? await findPendingActionByMessageId<PendingBatchTransactions>(env.DB, chatId, repliedToId)
+    : null;
+  const intent = mode === 'auto' && !pending ? await detectIntent(env.AI, text) : mode;
+  if (intent === 'ask') {
+    await handleSlashCommand(env.DB, env.AI, tg, chatId, '/ask ' + text);
+    return;
+  }
+  if (intent === 'unknown') {
+    const token = await createPendingAction(env.DB, chatId, 'CHOOSE_INTENT', { text });
+    ctx.waitUntil(pruneExpiredPendingActions(env.DB));
+    await tg.sendMessage(chatId, 'Bạn muốn ghi giao dịch hay hỏi về sổ?\n\n' + text.slice(0, 300), {
+      inlineKeyboard: [[
+        { text: 'Ghi giao dịch', callback_data: `intent:${token}:add` },
+        { text: 'Hỏi về sổ', callback_data: `intent:${token}:ask` },
+      ]],
+    });
     return;
   }
 
@@ -988,54 +1045,45 @@ async function processRegisteredUpdate(
 
   const today = todayInTimezone(tz);
 
-  // 2c. If user replied to an active preview message, apply their edit instruction to that draft
-  const repliedToId = message.reply_to_message?.message_id;
-  if (repliedToId) {
-    const pending = await findPendingActionByMessageId<PendingBatchTransactions>(
-      env.DB,
-      chatId,
-      repliedToId,
+  if (pending && repliedToId && pending.payload.drafts.length > 0) {
+    const editedDrafts = await applyDraftEdit(
+      env.AI,
+      pending.payload.drafts,
+      text,
+      wallets,
+      categories,
+      today,
     );
-    if (pending && pending.payload.drafts.length > 0) {
-      const editedDrafts = await applyDraftEdit(
-        env.AI,
-        pending.payload.drafts,
-        text,
-        wallets,
-        categories,
-        today,
+
+    if (editedDrafts.length === 0) {
+      await tg.sendMessage(
+        chatId,
+        'Chưa hiểu yêu cầu chỉnh sửa. Bạn có thể nhắn ngắn gọn như: 55k, hôm qua, ví VCB, hoặc ghi chú ăn trưa.',
       );
-
-      if (editedDrafts.length === 0) {
-        await tg.sendMessage(
-          chatId,
-          'Chưa hiểu yêu cầu chỉnh sửa. Bạn có thể nhắn ngắn gọn như: 55k, hôm qua, ví VCB, hoặc ghi chú ăn trưa.',
-        );
-        return;
-      }
-
-      const nextPayload: PendingBatchTransactions = {
-        drafts: editedDrafts.map((d, idx) => ({
-          ...d,
-          requestId: pending.payload.drafts[idx]?.requestId ?? newId(),
-        })),
-        previewMessageId: repliedToId,
-      };
-
-      if (formatBatchDraftPreview(nextPayload.drafts).length > 4000) {
-        await tg.sendMessage(chatId, 'Nội dung quá dài. Bản nháp vẫn giữ nguyên.');
-        return;
-      }
-      if (!await updatePendingAction(env.DB, pending.id, chatId, nextPayload)) {
-        await tg.sendMessage(chatId, await draftStatus(env.DB, pending.id, chatId));
-        return;
-      }
-      await tg.editMessageText(chatId, repliedToId, formatBatchDraftPreview(nextPayload.drafts), {
-        inlineKeyboard: buildPreviewKeyboard(pending.id, nextPayload.drafts),
-      });
-      await tg.sendMessage(chatId, 'Đã cập nhật bản nháp giao dịch ở trên.');
       return;
     }
+
+    const nextPayload: PendingBatchTransactions = {
+      drafts: editedDrafts.map((d, idx) => ({
+        ...d,
+        requestId: pending.payload.drafts[idx]?.requestId ?? newId(),
+      })),
+      previewMessageId: repliedToId,
+    };
+
+    if (formatBatchDraftPreview(nextPayload.drafts).length > 4000) {
+      await tg.sendMessage(chatId, 'Nội dung quá dài. Bản nháp vẫn giữ nguyên.');
+      return;
+    }
+    if (!await updatePendingAction(env.DB, pending.id, chatId, nextPayload)) {
+      await tg.sendMessage(chatId, await draftStatus(env.DB, pending.id, chatId));
+      return;
+    }
+    await tg.editMessageText(chatId, repliedToId, formatBatchDraftPreview(nextPayload.drafts), {
+      inlineKeyboard: buildPreviewKeyboard(pending.id, nextPayload.drafts),
+    });
+    await tg.sendMessage(chatId, 'Đã cập nhật bản nháp giao dịch ở trên.');
+    return;
   }
 
   const drafts = await parseTransactionMessages(env.AI, text, wallets, categories, today);
