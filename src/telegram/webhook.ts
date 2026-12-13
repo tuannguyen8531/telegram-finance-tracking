@@ -1,4 +1,4 @@
-import { managementPrompt, managementReply } from './management';
+import { managementPrompt, managementReply, walletEditPrompt } from './management';
 import { navigateBrowser } from './pagination';
 import { helpPage } from './help';
 import { batchTotals, transactionList, preview as formatBatchDraftPreview, settlement, budgetText, warnBudget } from './messages';
@@ -26,7 +26,7 @@ import {
 import { getTimezone } from '../db/settings';
 import { findQuickTemplateById } from '../db/templates';
 import { createTransactionsBatch } from '../db/transactions';
-import { listWallets, listWalletsWithBalances } from '../db/wallets';
+import { findWalletById, listWallets, listWalletsWithBalances } from '../db/wallets';
 import { AppError } from '../errors';
 import type {
   AppEnv,
@@ -256,6 +256,34 @@ async function processRegisteredUpdate(
     }
 
     if (action === 'manage') {
+      if (token === '/wallet edit') {
+        if (!param) {
+          const wallets = await listWallets(env.DB);
+          if (wallets.length === 0) {
+            await tg.answerCallbackQuery(cb.id, 'Chưa có ví nào để sửa.');
+            return;
+          }
+          const buttons: InlineKeyboardButton[] = wallets.map((w) => ({
+            text: w.name,
+            callback_data: `manage:/wallet edit:${w.id}`,
+          }));
+          await tg.answerCallbackQuery(cb.id);
+          await tg.sendMessage(chatId, 'Chọn ví cần sửa', {
+            inlineKeyboard: chunkButtons(buttons, 2),
+          });
+          return;
+        }
+        const target = await findWalletById(env.DB, param);
+        if (!target) {
+          await tg.answerCallbackQuery(cb.id, 'Không tìm thấy ví.');
+          return;
+        }
+        const prompt = walletEditPrompt(target.name);
+        await tg.answerCallbackQuery(cb.id, `Đã chọn ví ${target.name}`);
+        await tg.sendMessage(chatId, prompt.text, { replyPlaceholder: prompt.placeholder });
+        return;
+      }
+
       const prompt = managementPrompt(token, param);
       await tg.answerCallbackQuery(cb.id, prompt ? undefined : 'Thao tác không hợp lệ.');
       if (prompt) await tg.sendMessage(chatId, prompt.text, { replyPlaceholder: prompt.placeholder });

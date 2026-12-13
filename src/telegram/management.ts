@@ -48,11 +48,28 @@ export function managementPrompt(command: string, month = '') {
   };
 }
 
+export function walletEditPrompt(walletName: string) {
+  return {
+    text:
+      `Sửa ví: ${walletName}\n\n` +
+      `Trả lời tin nhắn này bằng: <tên mới> | <loại> | <số dư ban đầu>\n` +
+      `Dùng dấu - để giữ nguyên trường.\n` +
+      `/wallet edit ${walletName} | Ví chính | - | -`,
+    placeholder: 'Ví chính | - | -',
+  };
+}
+
 // Only interpret a reply to an exact prompt from this bot. No conversational state in D1.
 export function managementReply(
   reply: { text?: string; from?: { id: number } } | undefined, token: string, input: string,
 ): string | undefined {
   if (!reply?.text || !reply.from || String(reply.from.id) !== token.split(':')[0] || !input) return;
+  const walletMatch = /^Sửa ví: ([^\n]+)\n/.exec(reply.text);
+  if (walletMatch) {
+    const walletName = walletMatch[1]!;
+    if (walletEditPrompt(walletName).text !== reply.text) return;
+    return `/wallet edit ${walletName} | ${input}`;
+  }
   const match = /\n(\/(?:wallet|category|budget) [a-z]+) [^\n]+$/.exec(reply.text);
   if (!match) return;
   const command = match[1]!;

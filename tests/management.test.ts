@@ -120,3 +120,26 @@ it('sets a default wallet via command or button and prioritizes it in listWallet
   const balance = await send('/balance');
   expect(balance.text).toContain('• Tiền mặt (Tiền mặt, Mặc định): 500.000 đ');
 });
+
+it('lets the user pick a wallet first when clicking Sửa ví', async () => {
+  await send('/wallet add VCB | BANK | 1tr');
+  const walletMsg = await send('/wallet');
+  const editBtn = walletMsg.reply_markup?.inline_keyboard?.flat().find(b => b.text === 'Sửa ví');
+  expect(editBtn).toBeDefined();
+
+  const picker = await run({
+    callback_query: {
+      id: String(id),
+      from: user,
+      data: editBtn!.callback_data,
+      message: { chat: user, message_id: id, text: walletMsg.text },
+    },
+  });
+  expect(picker.text).toBe('Chọn ví cần sửa');
+
+  const prompt = await click(picker, 'VCB');
+  expect(prompt.text).toContain('Sửa ví: VCB');
+  const updated = await send('VCB chính | - | 2tr', prompt);
+  expect(updated.text).toContain('Đã cập nhật ví VCB chính (Bank)');
+  expect((await listWallets(db))[0]).toMatchObject({ name: 'VCB chính', openingBalance: 2_000_000 });
+});
