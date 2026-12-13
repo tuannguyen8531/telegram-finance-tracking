@@ -18,14 +18,29 @@
     "db:verify": "node scripts/verify-backup.mjs",
     "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "dev:dashboard": "wrangler dev -c dashboard/wrangler.jsonc --env local --persist-to .wrangler/state --port 8788",
+    "dev:dashboard:ui": "vite --config dashboard/vite.config.ts",
+    "build:dashboard": "vite build --config dashboard/vite.config.ts",
+    "typecheck:dashboard": "tsc -p dashboard/tsconfig.app.json && tsc -p dashboard/tsconfig.api.json",
+    "test:dashboard": "vitest run tests/dashboard.test.ts",
+    "deploy:dashboard": "npm run build:dashboard && wrangler deploy -c dashboard/wrangler.jsonc"
   },
   "dependencies": {
     "hono": "^4.7.0"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
     "cloudflared": "^0.9.0",
+    "lucide-react": "^1.91.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwindcss": "^4.3.5",
     "typescript": "^5.8.2",
+    "vite": "^8.4.2",
     "vitest": "^5.1.2",
     "wrangler": "^4.12.0"
   }

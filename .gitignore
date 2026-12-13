@@ -5,14 +5,19 @@ node_modules/
 .env
 .env.*
 .dev.vars
+dashboard/.dev.vars
 !.dev.vars.example
+!dashboard/.dev.vars.example
 
 # Cloudflare Wrangler
 .wrangler/
+dashboard/.wrangler/
 worker-configuration.d.ts
+dashboard/worker-configuration.d.ts
 
 # Build & test outputs
 dist/
+dashboard/dist/
 coverage/
 .vitest/
 
