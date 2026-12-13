@@ -1,3 +1,4 @@
+import { actionHelp, groupHelp, managementButtons } from './management';
 import { sendBrowser } from './pagination';
 import { helpPage } from './help';
 import { transactionCode, walletTypes, money, transactionList, templateText, debtText, settlement,
@@ -32,7 +33,7 @@ import {
   findQuickTemplateByShortId,
   listQuickTemplates,
 } from '../db/templates';
-import { getTimezone } from '../db/settings';
+import { getDefaultWalletId, getTimezone, setDefaultWalletId } from '../db/settings';
 import {
   findTransactionByShortId,
   listTransactions,
@@ -64,8 +65,19 @@ import {
   transactionTypes as types,
   formatVnd,
   parseVietnameseAmount,
+  normalizeVietnamese,
+  normalizeCategoryNameKey,
 } from '../utils/format';
 import type { TelegramClient } from './client';
+
+function budgetScope(parts: string[], currentMonth: string) {
+  const month = parts.length ? parseFlexibleMonth(parts.at(-1)!, currentMonth) : null;
+  const names = month ? parts.slice(0, -1) : parts;
+  if (names.length > 1 || (names[0] && parseFlexibleMonth(names[0], currentMonth))) {
+    throw new AppError('VALIDATION_ERROR', 'Hãy nhập một danh mục và đặt tháng ở cuối theo dạng MM/YYYY.');
+  }
+  return { month: month ?? currentMonth, categoryQuery: names[0] ?? '' };
+}
 
 function parseEditArgs(
   rawArgs: string,
@@ -118,11 +130,17 @@ export async function handleSlashCommand(
 ): Promise<void> {
   const trimmed = text.trim();
   const [rawCmd = '', ...rest] = trimmed.split(/\s+/);
-  const cmd = rawCmd.toLowerCase().split('@')[0] ?? '';
-  const argsText = rest.join(' ').trim();
+  const root = rawCmd.toLowerCase().split('@')[0] ?? '';
+  const args = rest.join(' ');
   const tz = await getTimezone(db);
   const today = todayInTimezone(tz);
   const currentMonth = currentMonthInTimezone(tz);
+
+  const grouped = root === '/wallet' || root === '/category' || root === '/budget';
+  const budgetMonth = root === '/budget' && args ? parseFlexibleMonth(args, currentMonth) : null;
+  const hasAction = grouped && rest.length > 0 && !budgetMonth;
+  const cmd = hasAction ? root + ' ' + rest[0]!.toLowerCase() : root;
+  const argsText = hasAction ? rest.slice(1).join(' ') : args;
 
   try {
     switch (cmd) {
@@ -133,16 +151,13 @@ export async function handleSlashCommand(
         return;
       }
 
-      case '/wallet': {
+      case '/wallet add': {
         const parts = argsText.split('|').map((p) => p.trim());
         const name = parts[0];
         const type = parts[1]?.toUpperCase();
         const balanceToken = parts[2];
-        if (!name || !type || !['CASH', 'BANK', 'EWALLET', 'OTHER'].includes(type)) {
-          await tg.sendMessage(
-            chatId,
-            'Cú pháp: /wallet <tên ví> | <CASH|BANK|EWALLET|OTHER> [| <số dư ban đầu>]\nVí dụ: /wallet Tiền mặt | CASH | 500k',
-          );
+        if (!name || parts.length > 3 || !type || !['CASH', 'BANK', 'EWALLET', 'OTHER'].includes(type)) {
+          await tg.sendMessage(chatId, actionHelp(cmd));
           return;
         }
         let openingBalance = 0;
@@ -167,18 +182,15 @@ export async function handleSlashCommand(
         return;
       }
 
-      case '/wallet_edit': {
+      case '/wallet edit': {
         const parts = argsText.split('|').map((p) => p.trim());
         const targetName = parts[0];
-        if (!targetName || parts.length < 2) {
-          await tg.sendMessage(
-            chatId,
-            'Cú pháp: /wallet_edit <tên_cũ> | <tên_mới|-> | <loại|-> | <số_dư_ban_đầu|->',
-          );
+        if (!targetName || parts.length < 2 || parts.length > 4) {
+          await tg.sendMessage(chatId, actionHelp(cmd));
           return;
         }
         const wallet = await findWalletByName(db, targetName, true);
-        if (!wallet) {
+        if (!wallet || normalizeVietnamese(wallet.name) !== normalizeVietnamese(targetName)) {
           throw new AppError('NOT_FOUND', `Không tìm thấy ví "${targetName}".`);
         }
 
@@ -205,13 +217,13 @@ export async function handleSlashCommand(
         return;
       }
 
-      case '/wallet_archive': {
+      case '/wallet archive': {
         if (!argsText) {
-          await tg.sendMessage(chatId, 'Cú pháp: /wallet_archive <tên_ví>');
+          await tg.sendMessage(chatId, actionHelp(cmd));
           return;
         }
         const wallet = await findWalletByName(db, argsText, false);
-        if (!wallet) {
+        if (!wallet || normalizeVietnamese(wallet.name) !== normalizeVietnamese(argsText)) {
           throw new AppError('NOT_FOUND', `Không tìm thấy ví đang hoạt động "${argsText}".`);
         }
         const archived = await archiveWallet(db, wallet.id);
@@ -222,37 +234,59 @@ export async function handleSlashCommand(
         return;
       }
 
-      case '/wallets':
+      case '/wallet default': {
+        if (!argsText) {
+          await tg.sendMessage(chatId, actionHelp(cmd));
+          return;
+        }
+        const wallet = await findWalletByName(db, argsText, false);
+        if (!wallet || normalizeVietnamese(wallet.name) !== normalizeVietnamese(argsText)) {
+          throw new AppError('NOT_FOUND', `Không tìm thấy ví đang hoạt động "${argsText}".`);
+        }
+        await setDefaultWalletId(db, wallet.id);
+        await tg.sendMessage(
+          chatId,
+          `Đã đặt ví mặc định: ${wallet.name} (${walletTypes[wallet.type]}).`,
+        );
+        return;
+      }
+
+      case '/wallet':
       case '/balance': {
-        const [activeWallets, totalAssets] = await Promise.all([
+        const [activeWallets, totalAssets, defaultWalletId] = await Promise.all([
           listWalletsWithBalances(db, false),
           calculateTotalAssets(db),
+          getDefaultWalletId(db),
         ]);
         if (activeWallets.length === 0) {
           await tg.sendMessage(
             chatId,
-            'Chưa có ví nào. Hãy tạo ví đầu tiên bằng lệnh:\n/wallet Tiền mặt | CASH | 0',
+            'Chưa có ví nào. Hãy tạo ví đầu tiên bằng lệnh:\n/wallet add Tiền mặt | CASH | 0',
+            managementButtons('/wallet', true),
           );
           return;
         }
         const activeTotal = activeWallets.reduce((sum, w) => sum + w.balance, 0);
         const archivedDiff = totalAssets - activeTotal;
+        const effectiveDefaultId =
+          activeWallets.find((w) => w.id === defaultWalletId)?.id ?? activeWallets[0]?.id;
         const lines = [
           'Số dư các ví hiện tại',
           '',
           ...activeWallets.map((w) => {
+            const defTag = activeWallets.length > 1 && w.id === effectiveDefaultId ? ', Mặc định' : '';
             const negTag = w.balance < 0 ? ' (số dư âm)' : '';
-            return `• ${w.name} (${walletTypes[w.type]}): ${formatVnd(w.balance)}${negTag}`;
+            return `• ${w.name} (${walletTypes[w.type]}${defTag}): ${formatVnd(w.balance)}${negTag}`;
           }),
           '',
           `Tổng tài sản: ${formatVnd(totalAssets)}` +
             (archivedDiff !== 0 ? ' (đã gồm ví lưu trữ còn số dư)' : ''),
         ];
-        await tg.sendMessage(chatId, lines.join('\n'));
+        await tg.sendMessage(chatId, lines.join('\n'), managementButtons('/wallet'));
         return;
       }
 
-      case '/categories': {
+      case '/category': {
         const categories = await listCategories(db);
         const income = categories.filter((c) => c.type === 'INCOME');
         const expense = categories.filter((c) => c.type === 'EXPENSE');
@@ -263,19 +297,16 @@ export async function handleSlashCommand(
           'Danh mục chi tiêu',
           expense.map((c) => `• ${c.name}`).join('\n'),
         ];
-        await tg.sendMessage(chatId, lines.join('\n'));
+        await tg.sendMessage(chatId, lines.join('\n'), managementButtons('/category'));
         return;
       }
 
-      case '/cat_add': {
+      case '/category add': {
         const parts = argsText.split('|').map((p) => p.trim());
         const typeToken = parts[0]?.toUpperCase();
         const catName = parts[1];
-        if ((typeToken !== 'INCOME' && typeToken !== 'EXPENSE') || !catName) {
-          await tg.sendMessage(
-            chatId,
-            'Cú pháp: /cat_add <INCOME|EXPENSE> | <tên danh mục>\nVí dụ: /cat_add EXPENSE | Thú cưng',
-          );
+        if ((typeToken !== 'INCOME' && typeToken !== 'EXPENSE') || !catName || parts.length !== 2) {
+          await tg.sendMessage(chatId, actionHelp(cmd));
           return;
         }
         const cat = await createCategory(db, { name: catName, type: typeToken });
@@ -286,14 +317,11 @@ export async function handleSlashCommand(
         return;
       }
 
-      case '/cat_archive': {
+      case '/category archive': {
         const parts = argsText.split('|').map((p) => p.trim());
         const query = parts[0];
-        if (!query) {
-          await tg.sendMessage(
-            chatId,
-            'Cú pháp: /cat_archive <tên danh mục> [| <INCOME|EXPENSE>]',
-          );
+        if (!query || parts.length > 2) {
+          await tg.sendMessage(chatId, actionHelp(cmd));
           return;
         }
         let filterType: CategoryType | undefined;
@@ -303,7 +331,12 @@ export async function handleSlashCommand(
         } else if (typePart) {
           throw new AppError('VALIDATION_ERROR', 'Loại danh mục phải là INCOME hoặc EXPENSE.');
         }
-        const cat = await findCategoryByName(db, query, filterType, false);
+        const matches = (await listCategories(db, { type: filterType }))
+          .filter(c => normalizeCategoryNameKey(c.name) === normalizeCategoryNameKey(query));
+        if (matches.length > 1) {
+          throw new AppError('CONFLICT', 'Tên danh mục trùng nhau. Hãy thêm | INCOME hoặc | EXPENSE.');
+        }
+        const cat = matches[0];
         if (!cat) {
           throw new AppError('NOT_FOUND', `Không tìm thấy danh mục đang hoạt động "${query}".`);
         }
@@ -366,14 +399,11 @@ export async function handleSlashCommand(
         return;
       }
 
-      case '/budget': {
-        const parts = argsText.split('|').map((p) => p.trim()).filter(Boolean);
+      case '/budget set': {
+        const parts = argsText.split('|').map(p => p.trim());
         const amountToken = parts[0];
-        if (!amountToken) {
-          await tg.sendMessage(
-            chatId,
-            'Cú pháp: /budget <số_tiền> [| <tên_danh_mục>] [| <MM/YYYY>]\nVí dụ: /budget 10tr hoặc /budget 3tr | Ăn uống',
-          );
+        if (!amountToken || parts.some(p => !p)) {
+          await tg.sendMessage(chatId, actionHelp(cmd));
           return;
         }
         const amount = parseVietnameseAmount(amountToken);
@@ -381,26 +411,16 @@ export async function handleSlashCommand(
           throw new AppError('VALIDATION_ERROR', `Số tiền ngân sách không hợp lệ: "${amountToken}".`);
         }
 
-        let month = currentMonth;
-        let categoryQuery = '';
-        for (const p of parts.slice(1)) {
-          const parsedMonth = parseFlexibleMonth(p, currentMonth);
-          if (parsedMonth) {
-            month = parsedMonth;
-          } else {
-            categoryQuery = p;
-          }
-        }
-
+        const { month, categoryQuery } = budgetScope(parts.slice(1), currentMonth);
         let categoryId: string | null = null;
         let label = 'Tổng chi tiêu tháng';
 
         if (categoryQuery) {
           const cat = await findCategoryByName(db, categoryQuery, 'EXPENSE', true);
-          if (!cat) {
+          if (!cat || normalizeVietnamese(cat.name) !== normalizeVietnamese(categoryQuery)) {
             throw new AppError(
               'NOT_FOUND',
-              `Không tìm thấy danh mục chi tiêu "${categoryQuery}". Xem danh sách bằng /categories.`,
+              `Không tìm thấy danh mục chi tiêu "${categoryQuery}". Xem danh sách bằng /category.`,
             );
           }
           categoryId = cat.id;
@@ -415,52 +435,35 @@ export async function handleSlashCommand(
         return;
       }
 
-      case '/budgets': {
-        const month = argsText ? parseFlexibleMonth(argsText, currentMonth) : currentMonth;
-        if (!month) {
-          await tg.sendMessage(
-            chatId,
-            'Cú pháp: /budgets [MM/YYYY | YYYY-MM | tháng trước]',
-          );
-          return;
-        }
+      case '/budget': {
+        const month = budgetMonth ?? currentMonth;
         const budgets = await listBudgetsWithUsage(db, month);
         if (budgets.length === 0) {
           await tg.sendMessage(
             chatId,
-            `Chưa có ngân sách nào cho tháng ${formatDisplayMonth(month)}.\nĐặt ngân sách bằng: /budget 10tr hoặc /budget 3tr | Ăn uống`,
+            `Chưa có ngân sách nào cho tháng ${formatDisplayMonth(month)}.\nVí dụ: /budget set 3tr | Ăn uống | ${formatDisplayMonth(month)}`,
+            managementButtons('/budget', true, month),
           );
           return;
         }
         await tg.sendMessage(chatId, [
           `Ngân sách tháng ${formatDisplayMonth(month)}`,
           ...budgets.map(b => budgetText(b)),
-        ].join('\n\n'));
+        ].join('\n\n'), managementButtons('/budget', false, month));
         return;
       }
 
-      case '/budget_delete': {
-        const parts = argsText.split('|').map((p) => p.trim()).filter(Boolean);
-        let month = currentMonth;
-        let categoryQuery = '';
-        for (const p of parts) {
-          const parsedMonth = parseFlexibleMonth(p, currentMonth);
-          if (parsedMonth) {
-            month = parsedMonth;
-          } else {
-            categoryQuery = p;
-          }
+      case '/budget delete': {
+        const parts = argsText.split('|').map(p => p.trim());
+        if (parts.some(p => !p)) {
+          await tg.sendMessage(chatId, actionHelp(cmd));
+          return;
         }
+        const { month, categoryQuery } = budgetScope(parts, currentMonth);
         const budgets = await listBudgetsWithUsage(db, month);
-        let targetBudget = null;
-        if (!categoryQuery) {
-          targetBudget = budgets.find((b) => !b.categoryId) ?? null;
-        } else {
-          const cat = await findCategoryByName(db, categoryQuery, 'EXPENSE', true);
-          if (cat) {
-            targetBudget = budgets.find((b) => b.categoryId === cat.id) ?? null;
-          }
-        }
+        const targetBudget = budgets.find(b => categoryQuery
+          ? b.categoryId && normalizeCategoryNameKey(b.categoryName) === normalizeCategoryNameKey(categoryQuery)
+          : !b.categoryId);
         if (!targetBudget) {
           throw new AppError('NOT_FOUND', `Không tìm thấy ngân sách cần xóa trong tháng ${formatDisplayMonth(month)}.`);
         }
@@ -1151,6 +1154,10 @@ export async function handleSlashCommand(
       }
 
       default: {
+        if (grouped) {
+          await tg.sendMessage(chatId, 'Cú pháp không hợp lệ.\n\n' + groupHelp(root));
+          return;
+        }
         await tg.sendMessage(
           chatId,
           `Không nhận diện được lệnh ${cmd}. Gõ /help để xem hướng dẫn.`,

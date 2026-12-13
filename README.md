@@ -115,21 +115,21 @@ npm test            # Chạy toàn bộ bộ kiểm thử Vitest (gồm SQLite t
 | `<tin nhắn tự nhiên>` | Workers AI bóc tách 1 hoặc nhiều giao dịch & hiện nút xác nhận |
 | `<ảnh hóa đơn / biên lai>` | Workers AI Vision đọc ảnh hóa đơn/chuyển khoản (hỗ trợ kèm chú thích) & hiện nút xác nhận |
 | `<tin nhắn thoại (Voice)>` | Workers AI Whisper chuyển giọng nói tiếng Việt thành giao dịch & hiện nút xác nhận |
-| `/wallet <tên> \| <CASH\|BANK\|EWALLET\|OTHER> [\| <số_dư>]` | Tạo ví mới |
-| `/wallets` hoặc `/balance` | Xem số dư động của các ví & tổng tài sản |
-| `/wallet_edit <cũ> \| <mới\|-> \| <loại\|-> \| <số_dư\|->` | Sửa tên, loại hoặc số dư ban đầu của ví |
-| `/wallet_archive <tên_ví>` | Lưu trữ ví (chỉ khi số dư = 0) |
-| `/categories` | Xem danh mục thu/chi |
-| `/cat_add <INCOME\|EXPENSE> \| <tên>` | Thêm danh mục mới |
-| `/cat_archive <tên> [\| <INCOME\|EXPENSE>]` | Lưu trữ danh mục |
+| `/wallet add <tên> \| <CASH\|BANK\|EWALLET\|OTHER> [\| <số_dư>]` | Tạo ví mới |
+| `/wallet` hoặc `/balance` | Xem số dư động của các ví & tổng tài sản |
+| `/wallet edit <cũ> \| <mới\|-> \| <loại\|-> \| <số_dư\|->` | Sửa tên, loại hoặc số dư ban đầu của ví |
+| `/wallet archive <tên_ví>` | Lưu trữ ví (chỉ khi số dư = 0) |
+| `/category` | Xem danh mục thu/chi |
+| `/category add <INCOME\|EXPENSE> \| <tên>` | Thêm danh mục mới |
+| `/category archive <tên> [\| <INCOME\|EXPENSE>]` | Lưu trữ danh mục |
 | `/today` | Tổng kết thu chi hôm nay |
 | `/day [DD/MM/YYYY\|DD/MM\|hôm qua]` | Tổng kết & danh sách chi tiết giao dịch của 1 ngày cụ thể |
 | `/month [MM/YYYY]` | Tổng kết thu chi theo tháng |
 | `/year [YYYY]` | Tổng kết thu chi theo năm |
 | `/report <DD/MM/YYYY> [\| <DD/MM/YYYY>]` | Tổng kết theo 1 ngày hoặc khoảng ngày tùy chọn |
-| `/budget <số_tiền> [\| <danh_mục>] [\| <YYYY-MM>]` | Đặt/cập nhật hạn mức ngân sách |
-| `/budgets [YYYY-MM]` | Xem tiến độ & trạng thái ngân sách |
-| `/budget_delete [<danh_mục>] [\| <YYYY-MM>]` | Xóa mềm ngân sách |
+| `/budget set <số_tiền> [\| <danh_mục>] [\| <MM/YYYY>]` | Đặt/cập nhật hạn mức ngân sách |
+| `/budget [MM/YYYY]` | Xem tiến độ & trạng thái ngân sách |
+| `/budget delete <danh_mục> [\| <MM/YYYY>]` hoặc `/budget delete <MM/YYYY>` | Xóa mềm ngân sách |
 | `/recent [số_lượng]` | Xem giao dịch gần nhất theo trang, tùy chọn giới hạn 1–30 giao dịch |
 | `/search <từ_khóa>` | Tìm giao dịch theo ghi chú và xem theo trang |
 | `/edit <mã_ngắn> amount=... date=DD/MM/YYYY note=...` | Sửa giao dịch đã lưu (có kiểm tra `revision`) |
@@ -143,3 +143,5 @@ npm test            # Chạy toàn bộ bộ kiểm thử Vitest (gồm SQLite t
 | `/ask <câu hỏi>` | Hỏi AI phân tích chi tiêu dựa trên số liệu D1 thật |
 
 Mỗi trang hiển thị tối đa 10 giao dịch. Dùng **Trang trước** và **Trang sau** để đổi trang trong cùng tin nhắn. Với `/month`, `/year` và `/report`, chọn **Xem giao dịch** bên dưới báo cáo, sau đó chọn **Quay lại báo cáo** để xem lại tổng kết. `/today` và `/day` hiển thị chi tiết ngay dưới tổng kết ở trang đầu.
+
+Các lệnh `/wallet`, `/category` và `/budget` mở danh sách kèm nút thao tác. Bấm nút rồi trả lời tin nhắn của bot bằng phần dữ liệu sau tên lệnh. Ví dụ, sau khi bấm **Thêm ví**, nhập `Tiền mặt | CASH | 500k`. Có thể gửi trực tiếp `/wallet add Tiền mặt | CASH | 500k`. Khi xem ngân sách tháng khác, nút thao tác mặc định dùng tháng đang xem.

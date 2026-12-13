@@ -1,3 +1,4 @@
+import { managementPrompt, managementReply } from './management';
 import { navigateBrowser } from './pagination';
 import { helpPage } from './help';
 import { batchTotals, transactionList, preview as formatBatchDraftPreview, settlement, budgetText, warnBudget } from './messages';
@@ -73,6 +74,8 @@ export interface TelegramUpdate {
     voice?: TelegramVoice;
     audio?: TelegramVoice;
     reply_to_message?: {
+      from?: { id: number };
+      text?: string;
       message_id: number;
     };
   };
@@ -249,6 +252,13 @@ async function processRegisteredUpdate(
     const [action, token, param] = data.split(':');
     if (!token) {
       await tg.answerCallbackQuery(cb.id, 'Yêu cầu không hợp lệ.');
+      return;
+    }
+
+    if (action === 'manage') {
+      const prompt = managementPrompt(token, param);
+      await tg.answerCallbackQuery(cb.id, prompt ? undefined : 'Thao tác không hợp lệ.');
+      if (prompt) await tg.sendMessage(chatId, prompt.text, { replyPlaceholder: prompt.placeholder });
       return;
     }
 
@@ -627,7 +637,7 @@ async function processRegisteredUpdate(
     if (wallets.length === 0) {
       await tg.sendMessage(
         chatId,
-        'Bạn cần tạo ít nhất một ví trước khi ghi giao dịch.\nVí dụ: /wallet Tiền mặt | CASH | 500k',
+        'Bạn cần tạo ít nhất một ví trước khi ghi giao dịch.\nVí dụ: /wallet add Tiền mặt | CASH | 500k',
       );
       return;
     }
@@ -740,7 +750,7 @@ async function processRegisteredUpdate(
     if (wallets.length === 0) {
       await tg.sendMessage(
         chatId,
-        'Bạn cần tạo ít nhất một ví trước khi nhập CSV.\nVí dụ: /wallet Tiền mặt | CASH | 500k',
+        'Bạn cần tạo ít nhất một ví trước khi nhập CSV.\nVí dụ: /wallet add Tiền mặt | CASH | 500k',
       );
       return;
     }
@@ -829,7 +839,7 @@ async function processRegisteredUpdate(
     if (wallets.length === 0) {
       await tg.sendMessage(
         chatId,
-        'Bạn cần tạo ít nhất một ví trước khi ghi giao dịch.\nVí dụ: /wallet Tiền mặt | CASH | 500k',
+        'Bạn cần tạo ít nhất một ví trước khi ghi giao dịch.\nVí dụ: /wallet add Tiền mặt | CASH | 500k',
       );
       return;
     }
@@ -928,8 +938,9 @@ async function processRegisteredUpdate(
 
   // 2b. Handle incoming text messages
   const text = (message.text ?? '').trim();
-  if (text.startsWith('/')) {
-    await handleSlashCommand(env.DB, env.AI, tg, chatId, text);
+  const command = text.startsWith('/') ? text : managementReply(message.reply_to_message, env.TELEGRAM_BOT_TOKEN, text);
+  if (command) {
+    await handleSlashCommand(env.DB, env.AI, tg, chatId, command);
     return;
   }
 
@@ -942,7 +953,7 @@ async function processRegisteredUpdate(
   if (wallets.length === 0) {
     await tg.sendMessage(
       chatId,
-      'Bạn cần tạo ít nhất một ví trước khi ghi giao dịch.\nVí dụ: /wallet Tiền mặt | CASH | 500k',
+      'Bạn cần tạo ít nhất một ví trước khi ghi giao dịch.\nVí dụ: /wallet add Tiền mặt | CASH | 500k',
     );
     return;
   }

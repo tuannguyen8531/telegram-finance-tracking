@@ -1,14 +1,16 @@
+import { groupHelp } from './management';
+
 const topics = [
   ['Ghi giao dịch', 'Nhắn số tiền và nội dung, gửi ảnh hóa đơn hoặc tin nhắn thoại.',
     'Ăn tối 40k\nNhận lương 20m vào VCB\nChuyển 2tr từ VCB sang Tiền mặt\nPhở 45k, cà phê 25k',
     'Kiểm tra ngày, số tiền và ví. Trả lời tin nhắn để sửa rồi chọn Lưu giao dịch.'],
-  ['Ví', '/balance hoặc /wallets\n/wallet <tên> | <loại> | <số dư>\n/wallet_edit <tên cũ> | <tên mới> | <loại> | <số dư>\n/wallet_archive <tên>',
+  ['Ví', groupHelp('/wallet'), 'Xem nhanh bằng /balance.',
     'CASH: Tiền mặt\nBANK: Bank\nEWALLET: Ví điện tử\nOTHER: Khác',
     'Dùng dấu - để giữ nguyên trường khi sửa. Chỉ lưu trữ ví có số dư bằng 0.'],
-  ['Danh mục', '/categories\n/cat_add <loại> | <tên>\n/cat_archive <tên> [| <loại>]',
+  ['Danh mục', groupHelp('/category'),
     'INCOME: Thu nhập\nEXPENSE: Chi tiêu'],
-  ['Ngân sách', '/budget <số tiền> [| <danh mục>] [| <tháng>]\n/budgets [tháng]\n/budget_delete [danh mục] [| <tháng>]',
-    'Ví dụ: /budget 3tr | Ăn uống | 12/2026'],
+  ['Ngân sách', groupHelp('/budget'),
+    'Ví dụ: /budget set 3tr | Ăn uống | 12/2026'],
   ['Báo cáo', '/today\n/day [ngày]\n/month [tháng]\n/year [năm]\n/report <từ ngày> [| <đến ngày>]',
     'Ví dụ: /report 01/12/2026 | 13/12/2026\nChọn Xem giao dịch để xem chi tiết theo trang.'],
   ['Tra cứu và sửa', '/recent [số lượng]\n/search <từ khóa ghi chú>\n/edit <mã> amount=55k date=12/12/2026 note=Ăn tối\n/delete <mã>\n/restore <mã>',
@@ -36,7 +38,7 @@ export function helpPage(key: string) {
   for (let i = 0; i < buttons.length; i += 2) rows.push(buttons.slice(i, i + 2));
   return {
     text: start
-      ? 'Sổ thu chi cá nhân\n\nNếu chưa có ví, hãy tạo ví đầu tiên:\n/wallet Tiền mặt | CASH | 0\n\nThử nhắn “Ăn tối 40k” hoặc gửi ảnh hóa đơn. Kiểm tra bản nháp trước khi lưu.'
+      ? 'Sổ thu chi cá nhân\n\nNếu chưa có ví, hãy tạo ví đầu tiên:\n/wallet add Tiền mặt | CASH | 0\n\nThử nhắn “Ăn tối 40k” hoặc gửi ảnh hóa đơn. Kiểm tra bản nháp trước khi lưu.'
       : 'Hướng dẫn sử dụng\n\nChọn nội dung bạn muốn xem.',
     inlineKeyboard: start ? [rows[0]!, [{ text: 'Tất cả hướng dẫn', callback_data: 'help:all' }]] : rows,
   };

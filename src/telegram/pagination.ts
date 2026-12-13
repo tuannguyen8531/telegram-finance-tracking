@@ -1,4 +1,5 @@
 import { getPeriodSummary, listTransactionPage } from '../db/transactions';
+import { getEffectiveDefaultWalletId } from '../db/wallets';
 import { AppError } from '../errors';
 import { formatDisplayDate, formatDisplayMonth, isValidCalendarDate, isValidMonth } from '../utils/datetime';
 import type { InlineKeyboardButton, TelegramClient } from './client';
@@ -73,7 +74,10 @@ async function render(db: D1Database, key: string, search: string, page: number,
   if (size <= 0 || page < 1) throw new AppError('VALIDATION_ERROR', 'Trang không hợp lệ.');
 
   // One lookahead row avoids a separate COUNT over all notes or the entire ledger.
-  const rows = await listTransactionPage(db, { ...range, search, limit: size + 1 }, cursor);
+  const [rows, defaultWalletId] = await Promise.all([
+    listTransactionPage(db, { ...range, search, limit: size + 1 }, cursor),
+    getEffectiveDefaultWalletId(db),
+  ]);
   if (!rows.length) {
     if (cursor) throw new AppError('NOT_FOUND', 'Danh sách đã thay đổi. Hãy gửi lại lệnh.');
     if (range) inlineKeyboard.push([button('Quay lại báo cáo', key)]);
@@ -96,13 +100,13 @@ async function render(db: D1Database, key: string, search: string, page: number,
   }
   if (range && !daily) inlineKeyboard.push([button('Quay lại báo cáo', key)]);
   const hint = recent ? '\n\nDùng /edit <mã> ... hoặc /delete <mã>.' : '';
-  let detail = transactionList(entries);
+  let detail = transactionList(entries, false, defaultWalletId);
   // Keep navigation on one message even for imported notes with thousands of characters.
   if (heading.length + detail.length + hint.length > 4050) {
     detail = transactionList(entries.map(t => ({
       ...t, note: shorten(t.note, 60), categoryName: shorten(t.categoryName, 32),
       walletName: shorten(t.walletName, 32), toWalletName: shorten(t.toWalletName, 32),
-    })));
+    })), false, defaultWalletId);
   }
   const text = heading + '\n\n' + detail + hint;
   if (text.length > 4096) throw new AppError('VALIDATION_ERROR', 'Nội dung quá dài. Hãy dùng từ khóa ngắn hơn.');

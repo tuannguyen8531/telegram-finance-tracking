@@ -122,5 +122,5 @@ export async function answerFinanceQuestion(
     );
   }
 
-  return 'Hiện chưa thể phân tích câu hỏi này bằng AI. Bạn có thể dùng /month, /day hoặc /budgets để xem số liệu trực tiếp.';
+  return 'Hiện chưa thể phân tích câu hỏi này bằng AI. Bạn có thể dùng /month, /day hoặc /budget để xem số liệu trực tiếp.';
 }

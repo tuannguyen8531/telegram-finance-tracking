@@ -108,8 +108,8 @@ it('keeps command arguments together and bare commands runnable', () => {
     '/day [ngày]', '/month [tháng]', '/year [năm]', '/report <từ ngày> [| <đến ngày>]',
     '/report 01/12/2026 | 13/12/2026',
   ]);
-  expect(targets('/balance hoặc /wallets\nDùng /quick để chọn mẫu.')).toEqual([]);
-  expect(targets('Ví dụ: /budget 10tr hoặc /budget 3tr | Ăn uống')).toEqual(['/budget 10tr', '/budget 3tr | Ăn uống']);
+  expect(targets('/balance hoặc /wallet\nDùng /quick để chọn mẫu.')).toEqual([]);
+  expect(targets('Ví dụ: /budget set 10tr hoặc /budget set 3tr | Ăn uống')).toEqual(['/budget set 10tr', '/budget set 3tr | Ăn uống']);
   expect(targets('Khôi phục bằng /restore 966729a4')).toEqual(['/restore 966729a4']);
   expect(targets('Ví dụ: /ask Khoản 40.000 đ là gì?')).toEqual(['/ask Khoản 40.000 đ là gì?']);
 });
@@ -120,4 +120,16 @@ it('bolds titles and date headers via Telegram entities and uses short Bank labe
   const entities = messageEntities(text) ?? [];
   const bolds = entities.filter(e => e.type === 'bold').map(e => text.slice(e.offset, e.offset + e.length));
   expect(bolds).toEqual(['Xác nhận giao dịch', 'Ngày 12/12/2026']);
+});
+
+it('shows wallet inline only when different from the default wallet', () => {
+  const other = { ...saved, id: '241ecb02', walletId: 'w-vcb', walletName: 'VCB', note: 'Cà phê' };
+  const noNoteOther = { ...saved, id: '331ecb03', walletId: 'w-vcb', walletName: 'VCB', note: '' };
+  const text = transactionList([saved, other, noNoteOther], false, 'w');
+  expect(text).toBe(
+    'Ngày 12/12/2026\n' +
+      '• 966729a4 | -40.000 đ | Ăn tối (Ăn uống)\n' +
+      '• 241ecb02 | -40.000 đ | Cà phê (Ăn uống · VCB)\n' +
+      '• 331ecb03 | -40.000 đ | Ăn uống (VCB)',
+  );
 });

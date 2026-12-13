@@ -22,7 +22,11 @@ function accounts(t: Entry): string {
   return `Danh mục: ${t.categoryName}\nVí: ${t.walletName}`;
 }
 
-export function transactionList(entries: (ParsedTransactionDraft | TransactionDetail)[], numbered = false): string {
+export function transactionList(
+  entries: (ParsedTransactionDraft | TransactionDetail)[],
+  numbered = false,
+  defaultWalletId?: string,
+): string {
   let day = '';
   const blocks: string[] = [];
   let currentLines: string[] = [];
@@ -39,11 +43,16 @@ export function transactionList(entries: (ParsedTransactionDraft | TransactionDe
     const amount = transfer ? formatVnd(t.amount) : money(t.type, t.amount);
     const prefix = numbered ? `${i + 1}. ` : '• ';
     const code = 'id' in t ? `${transactionCode(t.id)} | ` : '';
+    const showWallet = Boolean(defaultWalletId && t.walletId !== defaultWalletId);
     const desc = transfer
       ? `${note || 'Chuyển ví'} (${t.walletName} → ${t.toWalletName})`
       : note && note !== t.categoryName
-        ? `${note} (${t.categoryName})`
-        : t.categoryName;
+        ? showWallet
+          ? `${note} (${t.categoryName} · ${t.walletName})`
+          : `${note} (${t.categoryName})`
+        : showWallet
+          ? `${t.categoryName} (${t.walletName})`
+          : t.categoryName;
     currentLines.push(`${prefix}${code}${amount} | ${desc}`);
   }
   if (currentLines.length) blocks.push(currentLines.join('\n'));
@@ -59,13 +68,13 @@ export function batchTotals(drafts: ParsedTransactionDraft[]): string {
   return lines.join('\n');
 }
 
-export function preview(drafts: ParsedTransactionDraft[]): string {
+export function preview(drafts: ParsedTransactionDraft[], defaultWalletId?: string): string {
   const batch = drafts.length > 1;
   const title = batch ? `Xác nhận ${drafts.length} giao dịch` : 'Xác nhận giao dịch';
   const hint = batch ? 'dòng 1 đổi thành 55k' : '55k hoặc hôm qua';
   const walletLine = !batch && drafts[0] && drafts[0].type !== 'TRANSFER' ? `\n• Ví: ${drafts[0].walletName}` : '';
   const totals = batch ? `\n\n${batchTotals(drafts)}` : '';
-  return `${title}\n\n${transactionList(drafts, batch)}${walletLine}${totals}\n\nTrả lời tin nhắn này để sửa, ví dụ: ${hint}.`;
+  return `${title}\n\n${transactionList(drafts, batch, batch ? defaultWalletId : undefined)}${walletLine}${totals}\n\nTrả lời tin nhắn này để sửa, ví dụ: ${hint}.`;
 }
 
 export function templateText(t: QuickTemplateDetail | RecurringRuleDetail): string {

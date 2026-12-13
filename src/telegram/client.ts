@@ -4,6 +4,7 @@ export interface InlineKeyboardButton {
 }
 
 export interface SendMessageOptions {
+  replyPlaceholder?: string;
   inlineKeyboard?: InlineKeyboardButton[][];
 }
 
@@ -126,7 +127,9 @@ export class TelegramClient {
       link_preview_options: { is_disabled: true },
     };
 
-    if (options?.inlineKeyboard) {
+    if (options?.replyPlaceholder) {
+      body.reply_markup = { force_reply: true, input_field_placeholder: options.replyPlaceholder };
+    } else if (options?.inlineKeyboard) {
       body.reply_markup = {
         inline_keyboard: options.inlineKeyboard,
       };
