@@ -411,6 +411,17 @@ export async function listTransactions(
   db: D1Database,
   filter?: ListTransactionsFilter,
 ): Promise<TransactionDetail[]> {
+  return (await queryTransactions(db, filter)).map(mapTransactionDetail);
+}
+
+// A signed rowid identifies the boundary. Negative means read newer rows in reverse.
+// The rowid stays internal to navigation and never replaces a transaction's public ID.
+export async function listTransactionPage(db: D1Database, filter: ListTransactionsFilter, cursor: number) {
+  const rows = await queryTransactions(db, filter, cursor);
+  return rows.map(row => ({ ...mapTransactionDetail(row), cursor: row.page_cursor }));
+}
+
+async function queryTransactions(db: D1Database, filter?: ListTransactionsFilter, cursor?: number) {
   const conditions: string[] = [];
   const bindings: unknown[] = [];
 
@@ -457,6 +468,15 @@ export async function listTransactions(
     bindings.push(filter.search.trim());
   }
 
+  if (cursor) {
+    const comparison = cursor < 0 ? '>' : '<';
+    conditions.push(`(t.date, t.created_at, t.rowid) ${comparison}
+      (SELECT date, created_at, rowid FROM transactions WHERE rowid = ?)`);
+    bindings.push(Math.abs(cursor));
+  }
+  const order = cursor && cursor < 0 ? 'ASC' : 'DESC';
+  const paging = cursor !== undefined;
+
   const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
   let limitSql = '';
   if (filter?.limit !== undefined && filter?.offset !== undefined) {
@@ -472,7 +492,7 @@ export async function listTransactions(
 
   const sql = `
     SELECT
-      t.*,
+      t.*,${paging ? ' t.rowid AS page_cursor,' : ''}
       w1.name AS wallet_name,
       w2.name AS to_wallet_name,
       c.name AS category_name
@@ -481,17 +501,18 @@ export async function listTransactions(
     LEFT JOIN wallets w2 ON w2.id = t.to_wallet_id
     LEFT JOIN categories c ON c.id = t.category_id
     ${where}
-    ORDER BY t.date DESC, t.created_at DESC
+    ORDER BY t.date ${order}, t.created_at ${order}${paging ? ', t.rowid ' + order : ''}
     ${limitSql}
   `;
 
+  type PageRow = TransactionDetailRow & { page_cursor: number };
   const stmt = db.prepare(sql);
   const { results } =
     bindings.length > 0
-      ? await stmt.bind(...bindings).all<TransactionDetailRow>()
-      : await stmt.all<TransactionDetailRow>();
+      ? await stmt.bind(...bindings).all<PageRow>()
+      : await stmt.all<PageRow>();
 
-  return results.map(mapTransactionDetail);
+  return results;
 }
 
 export async function findTransactionById(
@@ -587,6 +608,7 @@ export interface PeriodSummary {
   totalExpense: number;
   net: number;
   count: number;
+  transferCount: number;
   byCategory: Array<{ categoryName: string; type: TransactionType; total: number }>;
 }
 
@@ -594,7 +616,7 @@ export async function getPeriodSummary(
   db: D1Database,
   filter: { date?: string; month?: string; year?: string; fromDate?: string; toDate?: string },
 ): Promise<PeriodSummary> {
-  const conditions = ['t.deleted_at IS NULL', "t.type IN ('INCOME', 'EXPENSE')"];
+  const conditions = ['t.deleted_at IS NULL'];
   const bindings: unknown[] = [];
 
   if (filter.date) {
@@ -650,22 +672,25 @@ export async function getPeriodSummary(
   let totalExpense = 0;
   let count = 0;
 
-  const byCategory = results.map((row) => {
+  let transferCount = 0;
+  const byCategory: PeriodSummary['byCategory'] = [];
+  for (const row of results) {
+    if (row.type === 'TRANSFER') {
+      transferCount += row.cnt;
+      continue;
+    }
     count += row.cnt;
     if (row.type === 'INCOME') totalIncome += row.total;
     if (row.type === 'EXPENSE') totalExpense += row.total;
-    return {
-      categoryName: row.category_name,
-      type: row.type,
-      total: row.total,
-    };
-  });
+    byCategory.push({ categoryName: row.category_name, type: row.type, total: row.total });
+  }
 
   return {
     totalIncome,
     totalExpense,
     net: totalIncome - totalExpense,
     count,
+    transferCount,
     byCategory,
   };
 }

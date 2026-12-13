@@ -122,7 +122,7 @@ telegram-finance-tracking/
 - `spent` chỉ cộng `EXPENSE` active trong tháng; tính trạng thái `WITHIN` (`spent < amount`), `REACHED` (`spent === amount`), `EXCEEDED` (`spent > amount`).
 - Vẫn cho phép ghi nhận chi tiêu khi vượt hạn mức, đồng thời tự động gửi cảnh báo ngay trên Telegram sau khi lưu giao dịch.
 - Cho phép cập nhật hạn mức trên ngân sách hiện có ngay cả khi danh mục đã bị archive; không tạo ngân sách mới cho danh mục archive.
-- Hỗ trợ xóa mềm ngân sách (`/budget_delete`) và tạo lại phạm vi mới sau khi xóa.
+- Hỗ trợ xóa mềm ngân sách (`/budget delete`) và tạo lại phạm vi mới sau khi xóa.
 
 ### 4.5. Bảo mật & Xuất dữ liệu
 - Kiểm tra `X-Telegram-Bot-Api-Secret-Token` bằng `timingSafeEqual` và từ chối mọi tin nhắn không khớp `TELEGRAM_ALLOWED_USER_ID` / `TELEGRAM_CHAT_ID`.

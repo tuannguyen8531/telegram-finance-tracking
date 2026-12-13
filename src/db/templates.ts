@@ -1,3 +1,4 @@
+import { transactionTypes } from '../utils/format';
 import { AppError } from '../errors';
 import type { QuickTemplateDetail, TransactionType } from '../types';
 import { newId } from '../utils/crypto';
@@ -94,7 +95,7 @@ export async function createQuickTemplate(
       throw new AppError('NOT_FOUND', 'Danh mục không tồn tại hoặc đã lưu trữ.');
     }
     if (cat.type !== type) {
-      throw new AppError('VALIDATION_ERROR', `Danh mục "${cat.name}" không khớp loại ${type}.`);
+      throw new AppError('VALIDATION_ERROR', `Danh mục "${cat.name}" không khớp loại ${transactionTypes[type]}.`);
     }
     categoryId = cat.id;
     categoryName = cat.name;

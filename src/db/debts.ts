@@ -2,7 +2,7 @@ import { AppError } from '../errors';
 import type { DebtDetail, DebtDirection, DebtStatus, Transaction } from '../types';
 import { newId } from '../utils/crypto';
 import { isValidCalendarDate, nowIso } from '../utils/datetime';
-import { normalizeVietnamese } from '../utils/format';
+import { transactionTypes, normalizeVietnamese } from '../utils/format';
 import { assertNonEmptyString, assertPositiveSafeInteger } from '../utils/validation';
 import { listCategories } from './categories';
 import { createTransactionsBatch } from './transactions';
@@ -151,7 +151,7 @@ export async function findDebtByShortId(
 ): Promise<DebtDetail | null> {
   const cleaned = prefix.trim().toLowerCase();
   if (cleaned.length < 4) {
-    throw new AppError('VALIDATION_ERROR', 'Mã ngắn khoản vay/nợ cần ít nhất 4 ký tự.');
+    throw new AppError('VALIDATION_ERROR', 'Mã ngắn khoản vay cần ít nhất 4 ký tự.');
   }
 
   const { results } = await db
@@ -167,7 +167,7 @@ export async function findDebtByShortId(
 
   if (results.length === 0) return null;
   if (results.length > 1) {
-    throw new AppError('VALIDATION_ERROR', 'Mã ngắn khớp nhiều khoản vay/nợ, vui lòng nhập dài hơn.');
+    throw new AppError('VALIDATION_ERROR', 'Mã ngắn khớp nhiều khoản vay, vui lòng nhập dài hơn.');
   }
   return results[0] ? mapDebtRow(results[0]) : null;
 }
@@ -179,7 +179,7 @@ export async function settleDebt(
 ): Promise<{ debt: DebtDetail; transaction: Transaction }> {
   const debt = await findDebtById(db, id);
   if (!debt) {
-    throw new AppError('NOT_FOUND', 'Không tìm thấy khoản vay/nợ.');
+    throw new AppError('NOT_FOUND', 'Không tìm thấy khoản vay.');
   }
   if (debt.status === 'SETTLED') {
     throw new AppError('CONFLICT', 'Khoản này đã được đánh dấu hoàn tất trước đó.');
@@ -191,7 +191,7 @@ export async function settleDebt(
     categories.find((c) => normalizeVietnamese(c.name).includes('khac')) ?? categories[0];
 
   if (!fallbackCat) {
-    throw new AppError('STORAGE_ERROR', `Không tìm thấy danh mục ${txType} để ghi giao dịch tất toán.`);
+    throw new AppError('STORAGE_ERROR', `Không tìm thấy danh mục ${transactionTypes[txType]} để ghi giao dịch tất toán.`);
   }
 
   const txNote =
@@ -239,6 +239,6 @@ export async function settleDebt(
 export async function deleteDebt(db: D1Database, id: string): Promise<void> {
   const res = await db.prepare('DELETE FROM debts WHERE id = ?').bind(id).run();
   if ((res.meta?.changes ?? 0) === 0) {
-    throw new AppError('NOT_FOUND', 'Không tìm thấy khoản vay/nợ.');
+    throw new AppError('NOT_FOUND', 'Không tìm thấy khoản vay.');
   }
 }

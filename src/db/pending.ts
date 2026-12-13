@@ -32,6 +32,16 @@ export async function createPendingAction<T>(
   return id;
 }
 
+// Only one of the two buttons can consume this message, even with concurrent callbacks.
+export async function takeIntentChoice(db: D1Database, id: string, chatId: string): Promise<string | null> {
+  const row = await db.prepare(
+    `DELETE FROM telegram_pending_actions
+     WHERE id = ? AND chat_id = ? AND action_type = 'CHOOSE_INTENT' AND expires_at >= ?
+     RETURNING payload_json`,
+  ).bind(id, chatId, nowIso()).first<{ payload_json: string }>();
+  return row ? JSON.parse(row.payload_json).text : null;
+}
+
 export async function getPendingAction<T>(
   db: D1Database,
   id: string,
@@ -45,17 +55,7 @@ export async function getPendingAction<T>(
     .bind(id, chatId)
     .first<PendingRow>();
 
-  if (!row) {
-    return null;
-  }
-
-  if (row.expires_at < nowIso()) {
-    await db
-      .prepare('DELETE FROM telegram_pending_actions WHERE id = ? AND chat_id = ?')
-      .bind(id, chatId)
-      .run();
-    return null;
-  }
+  if (!row || row.expires_at < nowIso() || row.action_type !== 'CREATE_TRANSACTION') return null;
 
   return {
     id: row.id,
@@ -76,9 +76,9 @@ export async function updatePendingAction<T>(
     .prepare(
       `UPDATE telegram_pending_actions
        SET payload_json = ?, expires_at = ?
-       WHERE id = ? AND chat_id = ?`,
+       WHERE id = ? AND chat_id = ? AND action_type = 'CREATE_TRANSACTION' AND expires_at >= ?`,
     )
-    .bind(JSON.stringify(payload), expiresAt, id, chatId)
+    .bind(JSON.stringify(payload), expiresAt, id, chatId, nowIso())
     .run();
   return (result.meta?.changes ?? 0) > 0;
 }
@@ -92,7 +92,7 @@ export async function findPendingActionByMessageId<T extends { previewMessageId?
   const result = await db
     .prepare(
       `SELECT * FROM telegram_pending_actions
-       WHERE chat_id = ? AND expires_at >= ?
+       WHERE chat_id = ? AND action_type = 'CREATE_TRANSACTION' AND expires_at >= ?
        ORDER BY created_at DESC
        LIMIT 20`,
     )
@@ -117,26 +117,27 @@ export async function findPendingActionByMessageId<T extends { previewMessageId?
   return null;
 }
 
-// Use the same snapshot for the guarded insert and delete. A concurrent edit
+// Use the same snapshot for the guarded insert and status update. A concurrent edit
 // must keep the newer preview available for confirmation.
 export function pendingConfirmation(db: D1Database, id: string, chatId: string, payload: unknown) {
-  const match = 'id = ? AND chat_id = ? AND payload_json = ? AND expires_at >= ?';
+  const match = "id = ? AND chat_id = ? AND action_type = 'CREATE_TRANSACTION' AND payload_json = ? AND expires_at >= ?";
   const bindings = [id, chatId, JSON.stringify(payload), nowIso()];
   return {
     existsSql: `SELECT 1 FROM telegram_pending_actions WHERE ${match}`,
     bindings,
-    write: db.prepare(`DELETE FROM telegram_pending_actions WHERE ${match}`).bind(...bindings),
+    write: db.prepare(`UPDATE telegram_pending_actions SET action_type = 'SAVED', payload_json = '{}' WHERE ${match}`).bind(...bindings),
   };
 }
 
-export async function deletePendingAction(
+export async function cancelPendingAction(
   db: D1Database,
   id: string,
   chatId: string,
 ): Promise<boolean> {
   const result = await db
-    .prepare('DELETE FROM telegram_pending_actions WHERE id = ? AND chat_id = ?')
-    .bind(id, chatId)
+    .prepare(`UPDATE telegram_pending_actions SET action_type = 'CANCELLED', payload_json = '{}'
+              WHERE id = ? AND chat_id = ? AND action_type = 'CREATE_TRANSACTION' AND expires_at >= ?`)
+    .bind(id, chatId, nowIso())
     .run();
   return (result.meta?.changes ?? 0) > 0;
 }

@@ -122,7 +122,7 @@ Lưu cấu hình ứng dụng dạng `key` / `value` (`TEXT PRIMARY KEY`). Khôn
 
 | Bảng | Mục đích |
 | --- | --- |
-| `telegram_pending_actions` | Lưu tạm bản nháp giao dịch (1 hoặc nhiều dòng kèm `requestId`) chờ người dùng bấm nút **Lưu / Hủy** trên Telegram; hoạt động ổn định qua mọi Workers isolate và tự dọn bản ghi hết hạn |
+| `telegram_pending_actions` | Lưu tạm bản nháp giao dịch (1 hoặc nhiều dòng kèm `requestId`) chờ **Lưu / Hủy**. Loại `CHOOSE_INTENT` lưu nội dung tin nhắn chưa rõ ý trong lúc chờ chọn ghi hoặc hỏi. Lựa chọn có hiệu lực 15 phút, dùng một lần theo `chat_id`. Bản ghi hết hạn được dọn định kỳ. |
 | `telegram_processed_updates` | Lưu `update_id` đã xử lý để chống lặp giao dịch hoặc tin nhắn trùng khi Telegram gửi lại webhook |
 
 ---
@@ -142,3 +142,9 @@ Lưu cấu hình ứng dụng dạng `key` / `value` (`TEXT PRIMARY KEY`). Khôn
 - Toàn bộ tiền tệ VND là số nguyên an toàn (`Number.isSafeInteger`), không dùng `float`.
 - Xuất CSV (`buildCsv` trong `src/utils/format.ts`) chèn **UTF-8 BOM (`\uFEFF`)** và tiền tố `'` cho các ô bắt đầu bằng `=`, `+`, `-`, `@`, tab hoặc CR để chặn *Spreadsheet Formula Injection*.
 - Log lỗi hệ thống không bao giờ ghi nội dung giao dịch tài chính hay giá trị token/secret.
+
+## Truy vấn từ câu hỏi Telegram
+
+`src/ai/query-plan.ts` kiểm tra đối tượng JSON do AI đề xuất. Worker chỉ nhận các trường đã định nghĩa. Kỳ so sánh dùng chung bộ lọc với kỳ chính. Tên danh mục được đối chiếu theo loại, kể cả danh mục đã lưu trữ. Nếu một tên được dùng lại, phép tính bao gồm các mã trùng tên và loại. Tên không khớp hoặc bộ lọc sai định dạng khiến bot yêu cầu làm rõ.
+
+`src/db/analysis.ts` dùng SELECT với tham số ràng buộc để tính tổng, đếm, trung bình và tìm khoản lớn nhất hoặc nhỏ nhất. Truy vấn loại bỏ giao dịch đã xóa, tách riêng chuyển ví và lọc ngày trước khi tổng hợp. Tìm theo ví bao gồm cả hai đầu chuyển ví. Tìm ghi chú dùng INSTR với chữ tiếng Việt đã chuyển về dạng không dấu, không dùng ký tự đại diện. Tìm khoảng thời gian dài có thể tăng số dòng D1 đọc. Số dư hiện tại, ngân sách và tổng kết dùng lại các truy vấn của báo cáo.

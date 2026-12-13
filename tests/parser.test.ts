@@ -102,6 +102,16 @@ describe('fallbackParseTransaction', () => {
     expect(draft?.amount).toBe(60_000);
     expect(draft?.note).toBe('Mua truyện');
   });
+
+  it('capitalizes the first Vietnamese letter of transaction notes', () => {
+    const drafts = fallbackParseTransactions(
+      'Tiền ăn 40k, nhận lương 10m, đổ xăng 60k, ăn sáng 30k',
+      WALLETS,
+      CATEGORIES,
+      '2026-12-11',
+    );
+    expect(drafts.map(d => d.note)).toEqual(['Tiền ăn', 'Nhận lương', 'Đổ xăng', 'Ăn sáng']);
+  });
 });
 
 describe('fallbackParseTransactions', () => {

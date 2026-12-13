@@ -2,7 +2,7 @@ import { AppError } from '../errors';
 import type { Category, CategoryType } from '../types';
 import { newId } from '../utils/crypto';
 import { nowIso } from '../utils/datetime';
-import { normalizeCategoryNameKey, normalizeVietnamese } from '../utils/format';
+import { transactionTypes, normalizeCategoryNameKey, normalizeVietnamese } from '../utils/format';
 import { assertCategoryType, assertNonEmptyString } from '../utils/validation';
 
 interface CategoryRow {
@@ -108,7 +108,7 @@ export async function createCategory(
   const key = normalizeCategoryNameKey(name);
   const activeInType = await listCategories(db, { type, includeArchived: false });
   if (activeInType.some((c) => normalizeCategoryNameKey(c.name) === key)) {
-    throw new AppError('CONFLICT', `Danh mục "${name}" (${type}) đã tồn tại.`);
+    throw new AppError('CONFLICT', `Danh mục "${name}" (${transactionTypes[type]}) đã tồn tại.`);
   }
 
   const maxRow = await db
@@ -194,7 +194,7 @@ export async function updateCategory(
         (c) => c.id !== id && normalizeCategoryNameKey(c.name) === key,
       )
     ) {
-      throw new AppError('CONFLICT', `Danh mục "${targetName}" (${targetType}) đã tồn tại.`);
+      throw new AppError('CONFLICT', `Danh mục "${targetName}" (${transactionTypes[targetType]}) đã tồn tại.`);
     }
   }
 

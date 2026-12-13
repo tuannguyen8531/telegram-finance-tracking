@@ -1,3 +1,5 @@
+export const transactionTypes = { INCOME: 'Thu nhập', EXPENSE: 'Chi tiêu', TRANSFER: 'Chuyển ví' };
+
 export function formatVnd(amount: number): string {
   const sign = amount < 0 ? '-' : '';
   const formatted = Math.abs(amount)
@@ -103,13 +105,6 @@ export function buildCsv(
   return `\uFEFF${lines.join('\r\n')}\r\n`;
 }
 
-export function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
-}
-
 export function normalizeVietnamese(text: string): string {
   return text
     .normalize('NFD')
@@ -127,4 +122,11 @@ export function normalizeVietnamese(text: string): string {
  */
 export function normalizeCategoryNameKey(name: string): string {
   return name.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+export function capitalizeFirst(text: string): string {
+  const trimmed = text.trim();
+  if (!trimmed) return '';
+  const [first, ...rest] = Array.from(trimmed);
+  return first ? first.toLocaleUpperCase('vi-VN') + rest.join('') : '';
 }

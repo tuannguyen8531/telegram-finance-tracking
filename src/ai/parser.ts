@@ -1,9 +1,9 @@
+import { AI_MODEL, extractAiText } from './model';
 import type { Category, ParsedTransactionDraft, TransactionType, Wallet } from '../types';
 import { calendarPrompt, moneyInClause, splitClauses, transactionDate } from './vietnamese';
 import { isValidCalendarDate } from '../utils/datetime';
-import { normalizeVietnamese, parseVietnameseAmount } from '../utils/format';
+import { capitalizeFirst, normalizeVietnamese, parseVietnameseAmount } from '../utils/format';
 
-const AI_MODEL = '@cf/google/gemma-4-26b-a4b-it' as const;
 const WHISPER_MODEL = '@cf/openai/whisper-large-v3-turbo' as const;
 const MAX_BATCH_DRAFTS = 100;
 
@@ -184,7 +184,7 @@ export function fallbackParseTransaction(
     toWalletName: destWallet?.name ?? '',
     categoryId: category?.id ?? '',
     categoryName: category?.name ?? '',
-    note: note || text.trim(),
+    note: capitalizeFirst(note || text.trim()),
     source: 'fallback',
   };
 }
@@ -260,25 +260,9 @@ function normalizeAiDraft(
     toWalletName: toWallet?.name ?? '',
     categoryId: category?.id ?? '',
     categoryName: category?.name ?? '',
-    note: (parsed.note ?? rawText).trim(),
+    note: capitalizeFirst((parsed.note ?? rawText).trim()),
     source: 'ai',
   };
-}
-
-function extractAiText(response: unknown): string {
-  if (typeof response !== 'object' || response === null) {
-    return '';
-  }
-  if ('choices' in response && Array.isArray((response as { choices?: unknown }).choices)) {
-    const firstChoice = (response as { choices: Array<{ message?: { content?: unknown } }> }).choices[0];
-    if (typeof firstChoice?.message?.content === 'string') {
-      return firstChoice.message.content;
-    }
-  }
-  if ('response' in response) {
-    return String((response as { response?: unknown }).response ?? '');
-  }
-  return '';
 }
 
 /**
@@ -601,7 +585,7 @@ function fallbackEditSingleDraft(
 
   const noteMatch = instruction.match(/(?:ghi\s*ch[uú]|note)\s*[:=]?\s*(.+)$/i);
   if (noteMatch?.[1]?.trim()) {
-    updated.note = noteMatch[1].trim();
+    updated.note = capitalizeFirst(noteMatch[1].trim());
     changed = true;
   }
 

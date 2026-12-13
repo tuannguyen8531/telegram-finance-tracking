@@ -43,10 +43,28 @@ export async function listWallets(
   includeArchived = false,
 ): Promise<Wallet[]> {
   const sql = includeArchived
-    ? 'SELECT * FROM wallets ORDER BY is_archived ASC, name ASC'
-    : 'SELECT * FROM wallets WHERE is_archived = 0 ORDER BY name ASC';
+    ? `SELECT w.* FROM wallets w
+       LEFT JOIN settings s ON s.key = 'defaultWalletId'
+       ORDER BY w.is_archived ASC, CASE WHEN w.id = s.value THEN 0 ELSE 1 END, w.name ASC`
+    : `SELECT w.* FROM wallets w
+       LEFT JOIN settings s ON s.key = 'defaultWalletId'
+       WHERE w.is_archived = 0
+       ORDER BY CASE WHEN w.id = s.value THEN 0 ELSE 1 END, w.name ASC`;
   const { results } = await db.prepare(sql).all<WalletRow>();
   return results.map(mapWallet);
+}
+
+export async function getEffectiveDefaultWalletId(db: D1Database): Promise<string | undefined> {
+  const row = await db
+    .prepare(
+      `SELECT w.id FROM wallets w
+       LEFT JOIN settings s ON s.key = 'defaultWalletId'
+       WHERE w.is_archived = 0
+       ORDER BY CASE WHEN w.id = s.value THEN 0 ELSE 1 END, w.name ASC
+       LIMIT 1`,
+    )
+    .first<{ id: string }>();
+  return row?.id;
 }
 
 /**

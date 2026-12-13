@@ -4,7 +4,7 @@ export interface InlineKeyboardButton {
 }
 
 export interface SendMessageOptions {
-  parseMode?: 'HTML';
+  replyPlaceholder?: string;
   inlineKeyboard?: InlineKeyboardButton[][];
 }
 
@@ -27,6 +27,71 @@ function inferImageMimeType(filePath: string, headerContentType: string | null):
   return 'image/jpeg';
 }
 
+// Prefer whole entries, then whole lines. Never split a UTF-16 surrogate pair.
+function splitMessage(text: string): string[] {
+  const pages = [];
+  while (text.length > 4096) {
+    let end = text.lastIndexOf('\n\n', 4096);
+    if (end < 1) end = text.lastIndexOf('\n', 4096);
+    if (end < 1) end = /[\uD800-\uDBFF]/.test(text[4095]!) ? 4095 : 4096;
+    pages.push(text.slice(0, end));
+    text = text.slice(end).replace(/^\n+/, '');
+  }
+  if (text) pages.push(text);
+  return pages;
+}
+
+// Telegram offsets and JS string indices both count UTF-16 units. Match on each page.
+export function codeEntities(text: string) {
+  const entities: Array<{ type: string; offset: number; length: number }> = [];
+  // A command with arguments is one copy target, including dates and amounts.
+  // Leave standalone commands to Telegram's native command handling.
+  const command = /(?:^|: |Dùng |Khôi phục bằng | hoặc |, )(\/[a-z_]+ (?!hoặc |để )[^,\n]+?)(?= hoặc \/|, \/|, hoặc \/| \(lấy từ lệnh |\.?$)/gm;
+  const amount = /(?<![\d.])([+-]?\d{1,3}(?:\.\d{3})*) đ(?!\p{L})/gu;
+  const id = /(?:^| \| )Mã(?: giao dịch)?: ([a-zA-Z0-9_-]+)$/gm;
+  const listId = /^(?:• |\d+\. )([a-f0-9]{8}|(?:rec|debt)-[a-zA-Z0-9_-]+)(?= \| )/gm;
+  for (const pattern of [command, amount, id, listId]) {
+    for (const match of text.matchAll(pattern)) {
+      const value = match[1] ?? match[0];
+      const offset = match.index + match[0].indexOf(value);
+      if (entities.some(e => offset < e.offset + e.length && offset + value.length > e.offset)) continue;
+      entities.push({ type: 'code', offset, length: value.length });
+    }
+  }
+  return entities.length ? entities.sort((a, b) => a.offset - b.offset) : undefined;
+}
+
+export function messageEntities(text: string) {
+  const entities = codeEntities(text) ?? [];
+  const overlaps = (offset: number, length: number) =>
+    entities.some(e => offset < e.offset + e.length && offset + length > e.offset);
+  const addBold = (offset: number, length: number) => {
+    if (length > 0 && !overlaps(offset, length)) {
+      entities.push({ type: 'bold', offset, length });
+    }
+  };
+
+  // Bold standalone top title followed by a blank line
+  const firstBreak = text.indexOf('\n\n');
+  if (firstBreak > 0 && firstBreak <= 80) {
+    const firstLine = text.slice(0, firstBreak);
+    if (!firstLine.includes('\n') && !/^[\/•\d]/.test(firstLine)) {
+      addBold(0, firstLine.length);
+    }
+  }
+
+  // Bold section headers & key summary labels
+  const heading = /^(?:Ngày \d{2}\/\d{2}\/\d{4}|(?:Thu nhập|Chi tiêu) theo danh mục|Danh mục (?:thu nhập|chi tiêu)|Chi tiêu nhiều nhất tuần này|Cảnh báo ngân sách[^\n]*|Ngân sách tháng \d{2}\/\d{4}|Lịch định kỳ chưa thể ghi)$/gm;
+  for (const match of text.matchAll(heading)) {
+    addBold(match.index, match[0].length);
+  }
+  for (const match of text.matchAll(/^Tổng tài sản(?=:)/gm)) {
+    addBold(match.index, match[0].length);
+  }
+
+  return entities.length ? entities.sort((a, b) => a.offset - b.offset) : undefined;
+}
+
 export class TelegramClient {
   private readonly baseUrl: string;
   private readonly fileBaseUrl: string;
@@ -41,13 +106,30 @@ export class TelegramClient {
     text: string,
     options?: SendMessageOptions,
   ): Promise<number | null> {
+    const pages = splitMessage(text);
+    let id: number | null = null;
+    for (const [index, page] of pages.entries()) {
+      id = await this.sendPage(chatId, page, index === pages.length - 1 ? options : undefined);
+      if (id === null) break;
+    }
+    return id;
+  }
+
+  private async sendPage(
+    chatId: string | number,
+    text: string,
+    options?: SendMessageOptions,
+  ): Promise<number | null> {
     const body: Record<string, unknown> = {
       chat_id: chatId,
       text,
-      parse_mode: options?.parseMode ?? 'HTML',
+      entities: messageEntities(text),
+      link_preview_options: { is_disabled: true },
     };
 
-    if (options?.inlineKeyboard) {
+    if (options?.replyPlaceholder) {
+      body.reply_markup = { force_reply: true, input_field_placeholder: options.replyPlaceholder };
+    } else if (options?.inlineKeyboard) {
       body.reply_markup = {
         inline_keyboard: options.inlineKeyboard,
       };
@@ -83,14 +165,16 @@ export class TelegramClient {
     text: string,
     options?: SendMessageOptions,
   ): Promise<void> {
+    const [first, ...rest] = splitMessage(text);
     const body: Record<string, unknown> = {
       chat_id: chatId,
       message_id: messageId,
-      text,
-      parse_mode: options?.parseMode ?? 'HTML',
+      text: first,
+      entities: messageEntities(first ?? ''),
+      link_preview_options: { is_disabled: true },
     };
 
-    if (options?.inlineKeyboard) {
+    if (options?.inlineKeyboard && !rest.length) {
       body.reply_markup = {
         inline_keyboard: options.inlineKeyboard,
       };
@@ -109,6 +193,11 @@ export class TelegramClient {
           status: res.status,
         }),
       );
+      if (!options?.inlineKeyboard) throw new Error('Telegram edit failed');
+      return;
+    }
+    for (const [index, page] of rest.entries()) {
+      if (await this.sendPage(chatId, page, index === rest.length - 1 ? options : undefined) === null) break;
     }
   }
 

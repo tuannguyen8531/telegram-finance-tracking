@@ -135,6 +135,8 @@ describe('Finance Business Rules (docs/plan.md)', () => {
     expect(summary.totalIncome).toBe(500_000);
     expect(summary.totalExpense).toBe(100_000);
     expect(summary.net).toBe(400_000);
+    expect(summary.count).toBe(2);
+    expect(summary.transferCount).toBe(1);
 
     // Edit expense from 100k -> 150k, verify revision increments and balances update
     const updated = await updateTransaction(

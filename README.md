@@ -14,7 +14,7 @@
 - **Cơ sở dữ liệu D1 chuẩn 5 bảng:** `wallets`, `categories` (seed sẵn 13 danh mục thu/chi), `transactions` (soft delete, khôi phục, optimistic locking qua `revision`, idempotency), `budgets` (unique active theo tháng/danh mục, 3 trạng thái `WITHIN` / `REACHED` / `EXCEEDED`), `settings`.
 - **Nhập 1 hoặc nhiều giao dịch bằng tiếng Việt tự nhiên (Workers AI):**
   - Sử dụng mô hình `@cf/google/gemma-4-26b-a4b-it` (`enable_thinking: false`) kèm bộ phân tích dự phòng (`fallbackParseTransactions`) hỗ trợ cả viết tắt (`45k`, `1.5tr`, `1tr5`, `40m`, `1m5`, `40 củ`) và dấu câu cuối dòng (`"Mua truyện 60k."`).
-  - Bot gọi AI trước, đối chiếu ngày tương đối như “thứ ba tuần trước” theo tuần bắt đầu từ thứ Hai. Với “mua dây điện 40m hết 500k”, khoản chi là 500.000đ. Hãy kiểm tra ngày và số tiền trước khi bấm lưu.
+  - Khi tạo bản nháp, bot gọi AI trước, đối chiếu ngày tương đối như “thứ ba tuần trước” theo tuần bắt đầu từ thứ Hai. Với “mua dây điện 40m hết 500k”, khoản chi là 500.000đ. Hãy kiểm tra ngày và số tiền trước khi bấm lưu.
   - Hỗ trợ nhắn một hoặc nhiều khoản cùng lúc (ví dụ `"sáng ăn phở 45k, trưa cơm 50k, chiều đổ xăng 60k"`) -> hiện xem trước kèm nút **Lưu giao dịch / Lưu tất cả / Hủy** và cảnh báo ngay nếu chạm/vượt ngân sách tháng.
 - **Đọc ảnh hóa đơn / biên lai chuyển khoản (OCR — Workers AI Vision):**
   - Gửi trực tiếp ảnh chụp hóa đơn hoặc ảnh chụp màn hình chuyển khoản ngân hàng/ví điện tử vào Bot (có thể kèm chú thích như tên ví/ghi chú) -> `@cf/google/gemma-4-26b-a4b-it` tự trích xuất số tiền, ngày, danh mục và hiện nút **Lưu giao dịch / Hủy** như luồng nhắn chữ.
@@ -22,7 +22,7 @@
 - **Bảo mật hai lớp:** Xác thực `X-Telegram-Bot-Api-Secret-Token` bằng `timingSafeEqual` (Web Crypto SHA-256) và khóa quyền truy cập theo `TELEGRAM_ALLOWED_USER_ID` / `TELEGRAM_CHAT_ID`.
 - **Xuất & Nhập Excel (CSV UTF-8 BOM):** Lệnh `/export [YYYY-MM]` gửi tệp `.csv` có BOM UTF-8 và lớp chống Formula Injection; gửi lại tệp `.csv` vào Bot để nhập hàng loạt có xem trước (tối đa 100 dòng/lượt, chống trùng theo `id`).
 - **Ghi chi tiêu bằng tin nhắn thoại (Voice Note — Workers AI Whisper):** Gửi trực tiếp tin nhắn thoại tiếng Việt vào Bot -> `@cf/openai/whisper-large-v3-turbo` chuyển giọng nói thành văn bản và mở ngay thẻ xác nhận **Lưu / Hủy**.
-- **Trợ lý phân tích sổ sách (`/ask`):** Hỏi đáp tiếng Việt tự nhiên về chi tiêu, so sánh tháng/tuần và ngân sách dựa trên dữ liệu D1 thật.
+- **Trợ lý phân tích sổ sách (`/ask`):** AI xác định phép tính và bộ lọc. Worker kiểm tra yêu cầu rồi dùng truy vấn chỉ đọc để D1 tính trên toàn bộ giao dịch phù hợp.
 - **Sổ Vay / Cho vay / Ứng tiền (`/debt`):** Quản lý khoản cho vay (`LENT`) và đi vay (`BORROWED`), bấm 1 chạm **Đã trả** để tự ghi giao dịch thu/chi tương ứng vào ví.
 - **Tự động hóa & Mẫu nhanh (Phase 2):**
   - **Cron Triggers (2 lịch miễn phí):** `08:00` sáng tự ghi giao dịch định kỳ (`/recurring`), gửi báo cáo + CSV sao lưu đầu tháng, dọn bản ghi cũ > 30 ngày; `22:00` tối nhắc ghi sổ nếu cả ngày chưa có giao dịch + gửi tổng kết Chủ nhật hàng tuần (kèm cảnh báo sớm ngân sách ≥ 80%).
@@ -110,29 +110,34 @@ npm test            # Chạy toàn bộ bộ kiểm thử Vitest (gồm SQLite t
 
 ## Lệnh Telegram Bot
 
+Có thể nhắn `Tiền ăn 40k` để tạo bản nháp hoặc `Hôm qua tôi có tiêu 40k tiền ăn không?` để hỏi về sổ. `/add` luôn chọn luồng ghi và `/ask` luôn chọn luồng phân tích. Trả lời bản nháp bằng văn bản thường để chỉnh sửa.
+
+Bot kiểm tra dấu hiệu câu hỏi trước số tiền. Chỉ tin nhắn chưa rõ ý mới cần thêm một lượt AI để phân loại. Nếu chưa xác định được, chọn **Ghi giao dịch** hoặc **Hỏi về sổ** trong 15 phút. Nút ghi chỉ mở bản nháp, vẫn cần chọn **Lưu giao dịch**. Khi AI không khả dụng, bộ phân tích cục bộ vẫn xử lý được các khoản đơn giản. Bot không ghi nhớ câu hỏi trước đó.
+
 | Lệnh | Công dụng |
 | --- | --- |
-| `<tin nhắn tự nhiên>` | Workers AI bóc tách 1 hoặc nhiều giao dịch & hiện nút xác nhận |
+| `<tin nhắn tự nhiên>` | Tự nhận diện giao dịch hoặc câu hỏi về sổ. Nếu chưa rõ, bot hiển thị hai nút để chọn. |
+| `/add <giao dịch>` | Tạo bản nháp để kiểm tra và xác nhận, ví dụ `/add Tiền ăn 40k` |
 | `<ảnh hóa đơn / biên lai>` | Workers AI Vision đọc ảnh hóa đơn/chuyển khoản (hỗ trợ kèm chú thích) & hiện nút xác nhận |
 | `<tin nhắn thoại (Voice)>` | Workers AI Whisper chuyển giọng nói tiếng Việt thành giao dịch & hiện nút xác nhận |
-| `/wallet <tên> \| <CASH\|BANK\|EWALLET\|OTHER> [\| <số_dư>]` | Tạo ví mới |
-| `/wallets` hoặc `/balance` | Xem số dư động của các ví & tổng tài sản |
-| `/wallet_edit <cũ> \| <mới\|-> \| <loại\|-> \| <số_dư\|->` | Sửa tên, loại hoặc số dư ban đầu của ví |
-| `/wallet_archive <tên_ví>` | Lưu trữ ví (chỉ khi số dư = 0) |
-| `/categories` | Xem danh mục thu/chi |
-| `/cat_add <INCOME\|EXPENSE> \| <tên>` | Thêm danh mục mới |
-| `/cat_archive <tên> [\| <INCOME\|EXPENSE>]` | Lưu trữ danh mục |
+| `/wallet add <tên> \| <CASH\|BANK\|EWALLET\|OTHER> [\| <số_dư>]` | Tạo ví mới |
+| `/wallet` hoặc `/balance` | Xem số dư động của các ví & tổng tài sản |
+| `/wallet edit <cũ> \| <mới\|-> \| <loại\|-> \| <số_dư\|->` | Sửa tên, loại hoặc số dư ban đầu của ví |
+| `/wallet archive <tên_ví>` | Lưu trữ ví (chỉ khi số dư = 0) |
+| `/category` | Xem danh mục thu/chi |
+| `/category add <INCOME\|EXPENSE> \| <tên>` | Thêm danh mục mới |
+| `/category archive <tên> [\| <INCOME\|EXPENSE>]` | Lưu trữ danh mục |
 | `/today` | Tổng kết thu chi hôm nay |
-| `/day [YYYY-MM-DD\|DD/MM\|hôm qua]` | Tổng kết & danh sách chi tiết giao dịch của 1 ngày cụ thể |
-| `/month [YYYY-MM]` | Tổng kết thu chi theo tháng |
+| `/day [DD/MM/YYYY\|DD/MM\|hôm qua]` | Tổng kết & danh sách chi tiết giao dịch của 1 ngày cụ thể |
+| `/month [MM/YYYY]` | Tổng kết thu chi theo tháng |
 | `/year [YYYY]` | Tổng kết thu chi theo năm |
-| `/report <YYYY-MM-DD> [\| <YYYY-MM-DD>]` | Tổng kết theo 1 ngày hoặc khoảng ngày tùy chọn |
-| `/budget <số_tiền> [\| <danh_mục>] [\| <YYYY-MM>]` | Đặt/cập nhật hạn mức ngân sách |
-| `/budgets [YYYY-MM]` | Xem tiến độ & trạng thái ngân sách |
-| `/budget_delete [<danh_mục>] [\| <YYYY-MM>]` | Xóa mềm ngân sách |
-| `/recent [số_lượng]` | Xem các giao dịch gần nhất kèm mã ngắn |
-| `/search <từ_khóa>` | Tìm kiếm giao dịch theo ghi chú |
-| `/edit <mã_ngắn> amount=... date=YYYY-MM-DD note=...` | Sửa giao dịch đã lưu (có kiểm tra `revision`) |
+| `/report <DD/MM/YYYY> [\| <DD/MM/YYYY>]` | Tổng kết theo 1 ngày hoặc khoảng ngày tùy chọn |
+| `/budget set <số_tiền> [\| <danh_mục>] [\| <MM/YYYY>]` | Đặt/cập nhật hạn mức ngân sách |
+| `/budget [MM/YYYY]` | Xem tiến độ & trạng thái ngân sách |
+| `/budget delete <danh_mục> [\| <MM/YYYY>]` hoặc `/budget delete <MM/YYYY>` | Xóa mềm ngân sách |
+| `/recent [số_lượng]` | Xem giao dịch gần nhất theo trang, tùy chọn giới hạn 1–30 giao dịch |
+| `/search <từ_khóa>` | Tìm giao dịch theo ghi chú và xem theo trang |
+| `/edit <mã_ngắn> amount=... date=DD/MM/YYYY note=...` | Sửa giao dịch đã lưu (có kiểm tra `revision`) |
 | `/delete <mã_ngắn>` | Xóa mềm giao dịch |
 | `/restore <mã_ngắn>` | Khôi phục giao dịch đã xóa mềm |
 | `/export [YYYY-MM]` | Xuất tệp CSV (UTF-8 BOM, mở đẹp bằng Excel) |
@@ -141,3 +146,20 @@ npm test            # Chạy toàn bộ bộ kiểm thử Vitest (gồm SQLite t
 | `/quick [add\|delete]` | Mẫu nhanh 1 chạm (hỗ trợ gõ tự nhiên `cà phê sáng 35k tiền mặt` hoặc dùng `\|`) |
 | `/debt [all\|add\|settle\|delete]` | Sổ theo dõi Vay / Cho vay / Ứng tiền (có nút Đã trả 1 chạm) |
 | `/ask <câu hỏi>` | Hỏi AI phân tích chi tiêu dựa trên số liệu D1 thật |
+
+Mỗi trang hiển thị tối đa 10 giao dịch. Dùng **Trang trước** và **Trang sau** để đổi trang trong cùng tin nhắn. Với `/month`, `/year` và `/report`, chọn **Xem giao dịch** bên dưới báo cáo, sau đó chọn **Quay lại báo cáo** để xem lại tổng kết. `/today` và `/day` hiển thị chi tiết ngay dưới tổng kết ở trang đầu.
+
+Các lệnh `/wallet`, `/category` và `/budget` mở danh sách kèm nút thao tác. Bấm nút rồi trả lời tin nhắn của bot bằng phần dữ liệu sau tên lệnh. Ví dụ, sau khi bấm **Thêm ví**, nhập `Tiền mặt | CASH | 500k`. Có thể gửi trực tiếp `/wallet add Tiền mặt | CASH | 500k`. Khi xem ngân sách tháng khác, nút thao tác mặc định dùng tháng đang xem.
+
+### Hỏi về sổ
+
+| Ví dụ | Phạm vi tính |
+|---|---|
+| `/ask Tháng này chi cho ăn uống bao nhiêu?` | Tổng chi của danh mục Ăn uống trong tháng. |
+| `/ask Từ đầu năm đến nay uống cà phê hết bao nhiêu?` | Nếu không có danh mục cà phê, bot tìm từ khóa trong ghi chú. Ghi chú “latte” sẽ không khớp “cà phê”. |
+| `/ask Khoản chi lớn nhất tháng trước là gì?` | Một giao dịch có số tiền lớn nhất, ưu tiên giao dịch mới nhất nếu bằng nhau. |
+| `/ask Tháng này đi lại tốn hơn tháng trước bao nhiêu?` | Cùng bộ lọc cho hai kỳ, kèm chênh lệch. |
+
+Có thể hỏi trực tiếp mà không cần `/ask`. Kiểm tra ngày và bộ lọc bot hiển thị. Khi không nêu kỳ, mặc định là đầu tháng đến hôm nay. Ngày đầu và cuối đều được tính. Trung bình tính theo giao dịch và làm tròn đến đồng. Bản tổng kết hiển thị tối đa 10 danh mục lớn nhất mỗi loại, tổng thu và tổng chi vẫn bao gồm tất cả danh mục.
+
+AI nhận câu hỏi, tên ví và danh mục để chọn truy vấn. Worker kiểm tra tên, ngày, loại giao dịch và phép tính trước khi truy vấn. Bot không gửi danh sách 25 giao dịch gần nhất cho AI. Câu hỏi phân tích có thể dùng thêm một lượt AI để nhận xét dựa trên kết quả. Khi lượt nhận xét lỗi, bot vẫn hiển thị số liệu. Nếu không hiểu yêu cầu, bot đề nghị hỏi lại hoặc dùng các lệnh báo cáo.
