@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { codeEntities, TelegramClient } from '../src/telegram/client';
+import { codeEntities, messageEntities, TelegramClient } from '../src/telegram/client';
 import { helpPage } from '../src/telegram/help';
-import { transactionList, preview, budgetText, warnBudget, summaryText } from '../src/telegram/messages';
+import { transactionList, preview, budgetText, warnBudget, summaryText, walletTypes } from '../src/telegram/messages';
 import type { ParsedTransactionDraft } from '../src/types';
 
 const dinner: ParsedTransactionDraft = {
@@ -14,11 +14,11 @@ const saved = {
 };
 
 it('groups consecutive dates and keeps the preview and saved entry in the same order', () => {
-  const entry = 'Ngày 12/12/2026\n\nĂn tối: -40.000 đ';
+  const entry = 'Ngày 12/12/2026\n\n• Ăn tối: -40.000 đ';
   const detail = '\nMục: Ăn uống | Ví: Ngân hàng';
   expect(preview([dinner])).toContain(entry + detail);
   expect(transactionList([saved, { ...saved, id: '241ecb02', note: 'Ăn trưa', amount: 45000 }]))
-    .toBe(entry + ' | Mã: 966729a4' + detail + '\n\nĂn trưa: -45.000 đ | Mã: 241ecb02' + detail);
+    .toBe(entry + ' | Mã: 966729a4' + detail + '\n\n• Ăn trưa: -45.000 đ | Mã: 241ecb02' + detail);
 });
 
 it('shows a category once without notes and names both transfer wallets', () => {
@@ -35,7 +35,7 @@ it('separates transfers and does not show a signed zero', () => {
   const text = summaryText('tháng 12/2026', {
     totalIncome: 0, totalExpense: 0, net: 0, count: 0, transferCount: 1, byCategory: [],
   });
-  expect(text).toContain('Giao dịch thu chi: 0\nChuyển ví: 1');
+  expect(text).toContain('• Giao dịch thu chi: 0\n• Chuyển ví: 1');
   expect(text).not.toMatch(/[+-]0 đ/);
 });
 
@@ -86,7 +86,7 @@ it('sends plain text in complete blocks with the keyboard only at the end', asyn
 it('keeps mixed batch totals separate and preserves the month in recurring codes', () => {
   const text = preview([dinner, { ...dinner, type: 'INCOME', amount: 100000 },
     { ...dinner, type: 'TRANSFER', amount: 200000, toWalletName: 'Tiền mặt' }]);
-  expect(text).toContain('Thu nhập: +100.000 đ\nChi tiêu: -40.000 đ\nChuyển ví: 200.000 đ');
+  expect(text).toContain('• Thu nhập: +100.000 đ\n• Chi tiêu: -40.000 đ\n• Chuyển ví: 200.000 đ');
   const id = 'rec-abcdef123456-2026-12';
   expect(transactionList([{ ...saved, id }])).toContain('Mã: ' + id);
 });
@@ -110,4 +110,12 @@ it('keeps command arguments together and bare commands runnable', () => {
   expect(targets('Ví dụ: /budget 10tr hoặc /budget 3tr | Ăn uống')).toEqual(['/budget 10tr', '/budget 3tr | Ăn uống']);
   expect(targets('Khôi phục bằng /restore 966729a4')).toEqual(['/restore 966729a4']);
   expect(targets('Ví dụ: /ask Khoản 40.000 đ là gì?')).toEqual(['/ask Khoản 40.000 đ là gì?']);
+});
+
+it('bolds titles and date headers via Telegram entities and uses short Bank label', () => {
+  expect(walletTypes.BANK).toBe('Bank');
+  const text = preview([dinner]);
+  const entities = messageEntities(text) ?? [];
+  const bolds = entities.filter(e => e.type === 'bold').map(e => text.slice(e.offset, e.offset + e.length));
+  expect(bolds).toEqual(['Xác nhận giao dịch', 'Ngày 12/12/2026']);
 });

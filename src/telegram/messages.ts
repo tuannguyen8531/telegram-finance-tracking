@@ -4,7 +4,7 @@ import type { BudgetWithUsage, DebtDetail, ParsedTransactionDraft, QuickTemplate
 import { formatDisplayDate, formatDisplayMonth } from '../utils/datetime';
 import { formatVnd, transactionTypes as types } from '../utils/format';
 
-export const walletTypes = { CASH: 'Tiền mặt', BANK: 'Tài khoản ngân hàng', EWALLET: 'Ví điện tử', OTHER: 'Khác' };
+export const walletTypes = { CASH: 'Tiền mặt', BANK: 'Bank', EWALLET: 'Ví điện tử', OTHER: 'Khác' };
 // Monthly occurrences share the same rule prefix. Keep the month in their lookup code.
 export function transactionCode(id: string): string {
   return /^(rec|debt)-/.test(id) ? id : id.slice(0, 8);
@@ -31,7 +31,7 @@ export function transactionList(entries: (ParsedTransactionDraft | TransactionDe
     const transfer = t.type === 'TRANSFER';
     const title = note || (transfer ? 'Chuyển ví' : t.categoryName);
     const amount = transfer ? formatVnd(t.amount) : money(t.type, t.amount);
-    const number = numbered ? `${i + 1}. ` : '';
+    const number = numbered ? `${i + 1}. ` : '• ';
     const code = 'id' in t ? ` | Mã: ${transactionCode(t.id)}` : '';
     const detail = transfer
       ? `Từ ${t.walletName} sang ${t.toWalletName}`
@@ -44,7 +44,7 @@ export function batchTotals(drafts: ParsedTransactionDraft[]): string {
   const lines = [];
   for (const type of ['INCOME', 'EXPENSE', 'TRANSFER'] as const) {
     const sum = drafts.reduce((n, t) => t.type === type ? n + t.amount : n, 0);
-    if (sum) lines.push(type === 'TRANSFER' ? money(type, sum) : `${types[type]}: ${money(type, sum)}`);
+    if (sum) lines.push('• ' + (type === 'TRANSFER' ? money(type, sum) : `${types[type]}: ${money(type, sum)}`));
   }
   return lines.join('\n');
 }
@@ -75,17 +75,17 @@ export function settlement(debt: DebtDetail, tx: Transaction): string {
 export function summaryText(title: string, s: PeriodSummary, comparison = ''): string {
   const lines = [
     `Tổng kết ${title}`, '',
-    `Thu nhập: ${money('INCOME', s.totalIncome)}`,
-    `Chi tiêu: ${money('EXPENSE', s.totalExpense)}${comparison}`,
-    `Chênh lệch: ${s.net > 0 ? '+' : ''}${formatVnd(s.net)}`,
-    `Giao dịch thu chi: ${s.count}`,
-    `Chuyển ví: ${s.transferCount}`,
+    `• Thu nhập: ${money('INCOME', s.totalIncome)}`,
+    `• Chi tiêu: ${money('EXPENSE', s.totalExpense)}${comparison}`,
+    `• Chênh lệch: ${s.net > 0 ? '+' : ''}${formatVnd(s.net)}`,
+    `• Giao dịch thu chi: ${s.count}`,
+    `• Chuyển ví: ${s.transferCount}`,
   ];
   for (const type of ['EXPENSE', 'INCOME'] as const) {
     const rows = s.byCategory.filter(item => item.type === type);
     if (!rows.length) continue;
     lines.push('', types[type] + ' theo danh mục');
-    for (const item of rows) lines.push(`${item.categoryName}: ${money(type, item.total)}`);
+    for (const item of rows) lines.push(`• ${item.categoryName}: ${money(type, item.total)}`);
   }
   return lines.join('\n');
 }

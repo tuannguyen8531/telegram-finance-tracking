@@ -59,6 +59,37 @@ export function codeEntities(text: string) {
   return entities.length ? entities.sort((a, b) => a.offset - b.offset) : undefined;
 }
 
+export function messageEntities(text: string) {
+  const entities = codeEntities(text) ?? [];
+  const overlaps = (offset: number, length: number) =>
+    entities.some(e => offset < e.offset + e.length && offset + length > e.offset);
+  const addBold = (offset: number, length: number) => {
+    if (length > 0 && !overlaps(offset, length)) {
+      entities.push({ type: 'bold', offset, length });
+    }
+  };
+
+  // Bold standalone top title followed by a blank line
+  const firstBreak = text.indexOf('\n\n');
+  if (firstBreak > 0 && firstBreak <= 80) {
+    const firstLine = text.slice(0, firstBreak);
+    if (!firstLine.includes('\n') && !/^[\/•\d]/.test(firstLine)) {
+      addBold(0, firstLine.length);
+    }
+  }
+
+  // Bold section headers & key summary labels
+  const heading = /^(?:Ngày \d{2}\/\d{2}\/\d{4}|(?:Thu nhập|Chi tiêu) theo danh mục|Danh mục (?:thu nhập|chi tiêu)|Chi tiêu nhiều nhất tuần này|Cảnh báo ngân sách[^\n]*|Ngân sách tháng \d{2}\/\d{4}|Lịch định kỳ chưa thể ghi)$/gm;
+  for (const match of text.matchAll(heading)) {
+    addBold(match.index, match[0].length);
+  }
+  for (const match of text.matchAll(/^Tổng tài sản(?=:)/gm)) {
+    addBold(match.index, match[0].length);
+  }
+
+  return entities.length ? entities.sort((a, b) => a.offset - b.offset) : undefined;
+}
+
 export class TelegramClient {
   private readonly baseUrl: string;
   private readonly fileBaseUrl: string;
@@ -90,7 +121,7 @@ export class TelegramClient {
     const body: Record<string, unknown> = {
       chat_id: chatId,
       text,
-      entities: codeEntities(text),
+      entities: messageEntities(text),
       link_preview_options: { is_disabled: true },
     };
 
@@ -135,7 +166,7 @@ export class TelegramClient {
       chat_id: chatId,
       message_id: messageId,
       text: first,
-      entities: codeEntities(first ?? ''),
+      entities: messageEntities(first ?? ''),
       link_preview_options: { is_disabled: true },
     };
 

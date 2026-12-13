@@ -3,7 +3,7 @@ const topics = [
     'Ăn tối 40k\nNhận lương 20m vào VCB\nChuyển 2tr từ VCB sang Tiền mặt\nPhở 45k, cà phê 25k',
     'Kiểm tra ngày, số tiền và ví. Trả lời tin nhắn để sửa rồi chọn Lưu giao dịch.'],
   ['Ví', '/balance hoặc /wallets\n/wallet <tên> | <loại> | <số dư>\n/wallet_edit <tên cũ> | <tên mới> | <loại> | <số dư>\n/wallet_archive <tên>',
-    'CASH: Tiền mặt\nBANK: Tài khoản ngân hàng\nEWALLET: Ví điện tử\nOTHER: Khác',
+    'CASH: Tiền mặt\nBANK: Bank\nEWALLET: Ví điện tử\nOTHER: Khác',
     'Dùng dấu - để giữ nguyên trường khi sửa. Chỉ lưu trữ ví có số dư bằng 0.'],
   ['Danh mục', '/categories\n/cat_add <loại> | <tên>\n/cat_archive <tên> [| <loại>]',
     'INCOME: Thu nhập\nEXPENSE: Chi tiêu'],
