@@ -123,3 +123,10 @@ export function normalizeVietnamese(text: string): string {
 export function normalizeCategoryNameKey(name: string): string {
   return name.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
 }
+
+export function capitalizeFirst(text: string): string {
+  const trimmed = text.trim();
+  if (!trimmed) return '';
+  const [first, ...rest] = Array.from(trimmed);
+  return first ? first.toLocaleUpperCase('vi-VN') + rest.join('') : '';
+}
