@@ -43,16 +43,22 @@ afterEach(() => {
   run.mockReset();
 });
 
-function ask(plan: unknown, question = 'Từ đầu năm đến nay tôi uống cà phê hết bao nhiêu?') {
+function ask(plan: unknown, question = 'Từ đầu năm đến nay tôi uống cà phê hết bao nhiêu?', narration = '') {
   run.mockResolvedValueOnce({ response: JSON.stringify(plan) });
+  run.mockResolvedValueOnce({ response: narration });
   return answerFinanceQuestion(db, { run } as unknown as Ai, question, today);
 }
 
-it('sums old note matches, excludes transfers, income and deleted rows and sends no ledger to the planner', async () => {
-  const answer = await ask({ ...sum, keyword: 'cà phê' });
+it('sums old note matches, excludes transfers, income and deleted rows and narrates naturally', async () => {
+  const answer = await ask(
+    { ...sum, keyword: 'cà phê' },
+    'Từ đầu năm đến nay tôi uống cà phê hết bao nhiêu?',
+    'Từ đầu năm đến nay bạn đã chi 60.000 đ cho cà phê.',
+  );
+  expect(answer).toContain('Từ đầu năm đến nay bạn đã chi 60.000 đ cho cà phê.');
   expect(answer).toContain('Tổng: 60.000 đ');
   expect(answer).toContain('01/01/2026 đến 13/12/2026');
-  expect(run).toHaveBeenCalledTimes(1);
+  expect(run).toHaveBeenCalledTimes(2);
   expect(JSON.stringify(run.mock.calls)).not.toContain('Ghi chú riêng tư');
   expect(JSON.stringify(run.mock.calls)).not.toContain('CÀ PHÊ sáng');
   expect(await ask({ ...sum, wallet: 'VCB', keyword: 'ca phe' })).toContain('20.000 đ');
@@ -90,9 +96,11 @@ it('keeps budget and balance queries available', async () => {
 });
 
 it('does not accept invented numbers from narration', async () => {
-  const text = ask({ operation: 'SUMMARY', ...year }, 'Nếu chi thêm 2tr thì sao?');
-  run.mockResolvedValueOnce({ response: 'Tổng chi là 999.999 đ' });
-  const result = await text;
+  const result = await ask(
+    { operation: 'SUMMARY', ...year },
+    'Nếu chi thêm 2tr thì sao?',
+    'Tổng chi là 999.999 đ',
+  );
   expect(result).toContain('Tổng chi dự kiến: 2.510.000 đ');
   expect(result).not.toContain('999.999');
 });

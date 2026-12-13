@@ -100,9 +100,11 @@ it('sends the full day total even when the recent list is truncated', async () =
   })), today);
   run.mockResolvedValueOnce({ response: JSON.stringify({
     operation: 'SUM', type: 'EXPENSE', fromDate: today, toDate: today,
-  }) });
-  expect((await send('Hôm nay mình tiêu hết bao nhiêu rồi?')).text).toContain('Tổng: 3.000 đ');
-  expect(run).toHaveBeenCalledTimes(1);
+  }) }).mockResolvedValueOnce({ response: 'Hôm nay bạn đã chi tổng cộng 3.000 đ.' });
+  const reply = (await send('Hôm nay mình tiêu hết bao nhiêu rồi?')).text;
+  expect(reply).toContain('Hôm nay bạn đã chi tổng cộng 3.000 đ');
+  expect(reply).toContain('Tổng: 3.000 đ');
+  expect(run).toHaveBeenCalledTimes(2);
 });
 
 it('keeps relative dates and prioritizes a reply over classification during quota failure', async () => {
