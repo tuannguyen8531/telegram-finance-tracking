@@ -1,3 +1,4 @@
+import { transactionList, budgetText, warnBudget, summaryText } from './telegram/messages';
 import { listBudgetsWithUsage } from './db/budgets';
 import { pruneExpiredPendingActions, pruneOldProcessedUpdates } from './db/pending';
 import { processDueRecurringRules } from './db/recurring';
@@ -11,7 +12,7 @@ import {
   shiftDays,
   todayInTimezone,
 } from './utils/datetime';
-import { buildCsv, escapeHtml, formatVnd } from './utils/format';
+import { buildCsv, formatVnd } from './utils/format';
 
 function getPreviousMonth(yyyyMm: string): string {
   const year = Number(yyyyMm.slice(0, 4));
@@ -35,18 +36,8 @@ export async function runDailyCron(env: AppEnv, overrideToday?: string): Promise
     const lines: string[] = [];
 
     if (created.length > 0) {
-      lines.push(`<b>Giao dịch định kỳ tự động (${formatDisplayDate(today)}):</b>`);
-      for (const { rule, transaction } of created) {
-        const sign =
-          transaction.type === 'INCOME' ? '+' : transaction.type === 'EXPENSE' ? '-' : '⇄';
-        const detail =
-          transaction.type === 'TRANSFER'
-            ? `${escapeHtml(rule.walletName)} → ${escapeHtml(rule.toWalletName)}`
-            : `${escapeHtml(rule.categoryName)} (${escapeHtml(rule.walletName)})`;
-        lines.push(
-          `• <code>${transaction.id.slice(0, 8)}</code> | <b>${sign}${formatVnd(transaction.amount)}</b> | ${escapeHtml(rule.name)} — ${detail}`,
-        );
-      }
+      lines.push(`Đã lưu ${created.length} giao dịch định kỳ`, '',
+        transactionList(created.map(({ rule, transaction }) => ({ ...rule, ...transaction }))));
 
       // Check budget alerts for any EXPENSE created
       const expenseCats = new Set(
@@ -61,12 +52,9 @@ export async function runDailyCron(env: AppEnv, overrideToday?: string): Promise
           .filter(
             (b) =>
               (!b.categoryId || expenseCats.has(b.categoryId)) &&
-              (b.status === 'REACHED' || b.status === 'EXCEEDED'),
+              warnBudget(b),
           )
-          .map((b) => {
-            const label = b.status === 'EXCEEDED' ? 'VƯỢT HẠN MỨC' : 'ĐẠT HẠN MỨC';
-            return `• Cảnh báo ngân sách <b>${escapeHtml(b.categoryName)}</b> (${formatDisplayMonth(currentMonth)}): ${label} (${b.percentUsed}% — ${formatVnd(b.spent)}/${formatVnd(b.amount)})`;
-          });
+          .map((b) => budgetText(b, true));
         if (warnings.length > 0) {
           lines.push('', ...warnings);
         }
@@ -75,22 +63,13 @@ export async function runDailyCron(env: AppEnv, overrideToday?: string): Promise
 
     if (skipped.length > 0) {
       if (lines.length > 0) lines.push('');
-      lines.push('<b>Lịch định kỳ chưa thể ghi:</b>');
+      lines.push('Giao dịch định kỳ chưa thể ghi');
       for (const { rule, reason } of skipped) {
-        lines.push(`• ${escapeHtml(rule.name)}: ${escapeHtml(reason)}`);
+        lines.push(`${rule.name}: ${reason}`);
       }
     }
 
-    // Keep complete HTML lines together for long lists of due rules.
-    let page = '';
-    for (const line of lines) {
-      if (page && page.length + line.length + 1 > 3900) {
-        await tg.sendMessage(chatId, page);
-        page = '';
-      }
-      page = page ? page + '\n' + line : line;
-    }
-    if (page) await tg.sendMessage(chatId, page);
+    if (lines.length) await tg.sendMessage(chatId, lines.join('\n'));
   }
 
   // 2. Auto monthly summary + CSV backup on days 1..3 for the previous month (once per month)
@@ -104,26 +83,7 @@ export async function runDailyCron(env: AppEnv, overrideToday?: string): Promise
 
       if (txs.length > 0) {
         const summary = await getPeriodSummary(env.DB, { month: prevMonth });
-        const summaryLines = [
-          `<b>Tổng kết &amp; Sao lưu tự động tháng ${formatDisplayMonth(prevMonth)}</b>`,
-          '',
-          `• Tổng thu: <b>${formatVnd(summary.totalIncome)}</b>`,
-          `• Tổng chi: <b>${formatVnd(summary.totalExpense)}</b>`,
-          `• Chênh lệch: <b>${formatVnd(summary.net)}</b>`,
-          `• Số giao dịch: <b>${txs.length}</b>`,
-        ];
-
-        const expenses = summary.byCategory.filter((item) => item.type === 'EXPENSE');
-        if (expenses.length > 0) {
-          summaryLines.push('', '<b>Chi tiêu theo danh mục:</b>');
-          for (const item of expenses.slice(0, 8)) {
-            summaryLines.push(
-              `• ${escapeHtml(item.categoryName)}: <b>${formatVnd(item.total)}</b>`,
-            );
-          }
-        }
-
-        await tg.sendMessage(chatId, summaryLines.join('\n'));
+        await tg.sendMessage(chatId, summaryText(`tháng ${formatDisplayMonth(prevMonth)}`, summary));
 
         const headers = [
           'id',
@@ -195,7 +155,7 @@ export async function runEveningCron(env: AppEnv, overrideToday?: string): Promi
   if (todayTxs.length === 0) {
     await tg.sendMessage(
       chatId,
-      `<b>Nhắc ghi sổ cuối ngày (${formatDisplayDate(today)}):</b>\nHôm nay chưa có giao dịch nào được ghi nhận. Nếu có phát sinh thu/chi, bạn có thể nhắn nhanh, gửi ảnh hóa đơn hoặc tin nhắn thoại nhé.`,
+      `Nhắc ghi sổ cuối ngày (${formatDisplayDate(today)})\nHôm nay chưa có giao dịch nào được ghi nhận. Nếu có phát sinh thu/chi, bạn có thể nhắn nhanh, gửi ảnh hóa đơn hoặc tin nhắn thoại nhé.`,
     );
   }
 
@@ -223,37 +183,10 @@ export async function runEveningCron(env: AppEnv, overrideToday?: string): Promi
             ? `tăng ${formatVnd(diff)} so với tuần trước`
             : `giảm ${formatVnd(Math.abs(diff))} so với tuần trước`;
 
-    const lines: string[] = [
-      `<b>Tổng kết tuần (${formatDisplayDate(weekStart)} → ${formatDisplayDate(today)})</b>`,
-      '',
-      `• Thu nhập: <code>+${formatVnd(thisWeek.totalIncome)}</code>`,
-      `• Chi tiêu: <code>-${formatVnd(thisWeek.totalExpense)}</code> (${diffText})`,
-      `• Chênh lệch: <code>${thisWeek.net >= 0 ? '+' : ''}${formatVnd(thisWeek.net)}</code>`,
-      `• Số giao dịch: <b>${thisWeek.count}</b>`,
-    ];
-
-    const topExpenses = thisWeek.byCategory
-      .filter((c) => c.type === 'EXPENSE')
-      .slice(0, 5);
-    if (topExpenses.length > 0) {
-      lines.push('', '<b>Chi tiêu nhiều nhất tuần này:</b>');
-      for (const item of topExpenses) {
-        lines.push(`• ${escapeHtml(item.categoryName)}: <code>${formatVnd(item.total)}</code>`);
-      }
-    }
-
-    const earlyWarnings = budgets.filter((b) => b.percentUsed >= 80);
-    if (earlyWarnings.length > 0) {
-      lines.push(
-        '',
-        `<b>Cảnh báo ngân sách tháng ${formatDisplayMonth(currentMonth)} (≥ 80%):</b>`,
-      );
-      for (const b of earlyWarnings) {
-        lines.push(
-          `• <b>${escapeHtml(b.categoryName)}</b>: ${b.percentUsed}% (${formatVnd(b.spent)}/${formatVnd(b.amount)})`,
-        );
-      }
-    }
+    const lines = [summaryText(
+      `tuần từ ${formatDisplayDate(weekStart)} đến ${formatDisplayDate(today)}`, thisWeek, ` (${diffText})`,
+    )];
+    for (const b of budgets.filter(warnBudget)) lines.push('', budgetText(b, true));
 
     await tg.sendMessage(chatId, lines.join('\n'));
   }

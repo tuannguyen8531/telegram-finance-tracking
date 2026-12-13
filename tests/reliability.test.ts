@@ -226,3 +226,20 @@ it('reports a failure after registration without replaying the same callback', a
   await callback(data, 2);
   expect(rows()).toHaveLength(1);
 });
+
+it('distinguishes closed drafts and never replaces a saved receipt with a cancellation', async () => {
+  const token = await preview();
+  await callback('confirm:' + token);
+  expect(rows()).toHaveLength(1);
+  telegram.mockClear();
+  await callback('cancel:' + token, 2);
+  expect(JSON.stringify(telegram.mock.calls)).toContain('đã được lưu');
+  expect(JSON.stringify(telegram.mock.calls)).not.toContain('editMessageText');
+  const cancelled = await preview();
+  await callback('cancel:' + cancelled, 3);
+  await callback('confirm:' + cancelled, 4);
+  expect(JSON.stringify(telegram.mock.calls)).toContain('đã bị hủy');
+  await callback('confirm:' + await preview(-1), 5);
+  expect(JSON.stringify(telegram.mock.calls)).toContain('đã hết hạn');
+  expect(rows()).toHaveLength(1);
+});

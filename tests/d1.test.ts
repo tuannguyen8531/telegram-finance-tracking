@@ -1,7 +1,7 @@
 import { createRecurringRule, processDueRecurringRules } from '../src/db/recurring';
 import { expect, it } from 'vitest';
 import { getPlatformProxy, unstable_splitSqlQuery } from 'wrangler';
-import { createTransactionsBatch } from '../src/db/transactions';
+import { createTransactionsBatch, listTransactionPage } from '../src/db/transactions';
 import { createPendingAction, getPendingAction, pendingConfirmation, updatePendingAction } from '../src/db/pending';
 import { createWallet } from '../src/db/wallets';
 import { listCategories } from '../src/db/categories';
@@ -43,6 +43,16 @@ it('local D1 migrates, rolls back a failed batch and imports 100 rows once', asy
     expect(await db.prepare('SELECT SUM(amount) AS total FROM transactions').first('total')).toBe(2000);
     await expect(createTransactionsBatch(db, inputs, date)).rejects.toMatchObject({ code: 'DUPLICATE_REQUEST' });
     expect(await count()).toBe(100);
+    const ids = new Set<string>();
+    let cursor = 0;
+    for (let i = 0; i < 10; i++) {
+      const page = await listTransactionPage(db, { fromDate: date, toDate: date, limit: 10 }, cursor);
+      expect(page).toHaveLength(10);
+      for (const row of page) ids.add(row.id);
+      cursor = page[9]!.cursor;
+    }
+    expect(ids.size).toBe(100);
+    expect(await listTransactionPage(db, { limit: 10 }, cursor)).toHaveLength(0);
     for (let i = 0; i < 50; i++) {
       await createRecurringRule(db, { name: 'Test ' + i, type: 'EXPENSE', amount: 10,
         walletId: wallet.id, categoryId: category.id, dayOfMonth: 1 });

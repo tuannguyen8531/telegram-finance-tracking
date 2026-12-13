@@ -1,3 +1,5 @@
+export const transactionTypes = { INCOME: 'Thu nhập', EXPENSE: 'Chi tiêu', TRANSFER: 'Chuyển ví' };
+
 export function formatVnd(amount: number): string {
   const sign = amount < 0 ? '-' : '';
   const formatted = Math.abs(amount)
@@ -101,13 +103,6 @@ export function buildCsv(
     ...rows.map((row) => row.map(escapeCsvCell).join(',')),
   ];
   return `\uFEFF${lines.join('\r\n')}\r\n`;
-}
-
-export function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
 }
 
 export function normalizeVietnamese(text: string): string {

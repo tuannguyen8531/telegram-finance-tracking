@@ -1,7 +1,7 @@
 import type { Category, ParsedTransactionDraft, TransactionType, Wallet } from '../types';
 import { newId } from './crypto';
 import { isValidCalendarDate } from './datetime';
-import { normalizeVietnamese, parseVietnameseAmount } from './format';
+import { transactionTypes, normalizeVietnamese, parseVietnameseAmount } from './format';
 
 export const MAX_CSV_IMPORT_ROWS = 100;
 
@@ -194,7 +194,7 @@ export function parseTransactionsCsv(
           (c) => c.type === type && normalizeVietnamese(c.name) === normCat,
         ) ?? null;
       if (!category) {
-        errors.push(`Dòng ${lineNo}: không tìm thấy danh mục ${type} "${catName}".`);
+        errors.push(`Dòng ${lineNo}: không tìm thấy danh mục ${transactionTypes[type]} "${catName}".`);
         continue;
       }
     }

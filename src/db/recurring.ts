@@ -1,3 +1,4 @@
+import { transactionTypes } from '../utils/format';
 import { AppError } from '../errors';
 import type { RecurringRuleDetail, Transaction, TransactionType } from '../types';
 import { newId } from '../utils/crypto';
@@ -74,7 +75,7 @@ export async function createRecurringRule(
   db: D1Database,
   input: CreateRecurringRuleInput,
 ): Promise<RecurringRuleDetail> {
-  const name = assertNonEmptyString(input.name, 'Tên lịch định kỳ');
+  const name = assertNonEmptyString(input.name, 'Tên giao dịch định kỳ');
   const type = assertTransactionType(input.type);
   const amount = assertPositiveSafeInteger(input.amount, 'Số tiền');
 
@@ -107,14 +108,14 @@ export async function createRecurringRule(
     toWalletName = toWallet.name;
   } else {
     if (!input.categoryId) {
-      throw new AppError('VALIDATION_ERROR', 'Lịch định kỳ thu/chi cần có danh mục.');
+      throw new AppError('VALIDATION_ERROR', 'Giao dịch định kỳ thu/chi cần có danh mục.');
     }
     const cat = await findCategoryById(db, input.categoryId);
     if (!cat || cat.isArchived) {
       throw new AppError('NOT_FOUND', 'Danh mục không tồn tại hoặc đã lưu trữ.');
     }
     if (cat.type !== type) {
-      throw new AppError('VALIDATION_ERROR', `Danh mục "${cat.name}" không khớp loại ${type}.`);
+      throw new AppError('VALIDATION_ERROR', `Danh mục "${cat.name}" không khớp loại ${transactionTypes[type]}.`);
     }
     categoryId = cat.id;
     categoryName = cat.name;
@@ -194,7 +195,7 @@ export async function findRecurringRuleByShortId(
 ): Promise<RecurringRuleDetail | null> {
   const cleaned = prefix.trim().toLowerCase();
   if (cleaned.length < 4) {
-    throw new AppError('VALIDATION_ERROR', 'Mã ngắn lịch định kỳ cần ít nhất 4 ký tự.');
+    throw new AppError('VALIDATION_ERROR', 'Mã ngắn giao dịch định kỳ cần ít nhất 4 ký tự.');
   }
 
   const { results } = await db
@@ -215,7 +216,7 @@ export async function findRecurringRuleByShortId(
 
   if (results.length === 0) return null;
   if (results.length > 1) {
-    throw new AppError('VALIDATION_ERROR', 'Mã ngắn khớp nhiều lịch định kỳ, vui lòng nhập dài hơn.');
+    throw new AppError('VALIDATION_ERROR', 'Mã ngắn khớp nhiều giao dịch định kỳ, vui lòng nhập dài hơn.');
   }
   return results[0] ? mapRuleRow(results[0]) : null;
 }
@@ -230,7 +231,7 @@ export async function setRecurringRuleActive(
     .bind(isActive ? 1 : 0, nowIso(), id)
     .run();
   if ((res.meta?.changes ?? 0) === 0) {
-    throw new AppError('NOT_FOUND', 'Không tìm thấy lịch định kỳ.');
+    throw new AppError('NOT_FOUND', 'Không tìm thấy giao dịch định kỳ.');
   }
 }
 
@@ -240,7 +241,7 @@ export async function deleteRecurringRule(db: D1Database, id: string): Promise<v
     .bind(id)
     .run();
   if ((res.meta?.changes ?? 0) === 0) {
-    throw new AppError('NOT_FOUND', 'Không tìm thấy lịch định kỳ.');
+    throw new AppError('NOT_FOUND', 'Không tìm thấy giao dịch định kỳ.');
   }
 }
 

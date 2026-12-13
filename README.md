@@ -123,16 +123,16 @@ npm test            # Chạy toàn bộ bộ kiểm thử Vitest (gồm SQLite t
 | `/cat_add <INCOME\|EXPENSE> \| <tên>` | Thêm danh mục mới |
 | `/cat_archive <tên> [\| <INCOME\|EXPENSE>]` | Lưu trữ danh mục |
 | `/today` | Tổng kết thu chi hôm nay |
-| `/day [YYYY-MM-DD\|DD/MM\|hôm qua]` | Tổng kết & danh sách chi tiết giao dịch của 1 ngày cụ thể |
-| `/month [YYYY-MM]` | Tổng kết thu chi theo tháng |
+| `/day [DD/MM/YYYY\|DD/MM\|hôm qua]` | Tổng kết & danh sách chi tiết giao dịch của 1 ngày cụ thể |
+| `/month [MM/YYYY]` | Tổng kết thu chi theo tháng |
 | `/year [YYYY]` | Tổng kết thu chi theo năm |
-| `/report <YYYY-MM-DD> [\| <YYYY-MM-DD>]` | Tổng kết theo 1 ngày hoặc khoảng ngày tùy chọn |
+| `/report <DD/MM/YYYY> [\| <DD/MM/YYYY>]` | Tổng kết theo 1 ngày hoặc khoảng ngày tùy chọn |
 | `/budget <số_tiền> [\| <danh_mục>] [\| <YYYY-MM>]` | Đặt/cập nhật hạn mức ngân sách |
 | `/budgets [YYYY-MM]` | Xem tiến độ & trạng thái ngân sách |
 | `/budget_delete [<danh_mục>] [\| <YYYY-MM>]` | Xóa mềm ngân sách |
-| `/recent [số_lượng]` | Xem các giao dịch gần nhất kèm mã ngắn |
-| `/search <từ_khóa>` | Tìm kiếm giao dịch theo ghi chú |
-| `/edit <mã_ngắn> amount=... date=YYYY-MM-DD note=...` | Sửa giao dịch đã lưu (có kiểm tra `revision`) |
+| `/recent [số_lượng]` | Xem giao dịch gần nhất theo trang, tùy chọn giới hạn 1–30 giao dịch |
+| `/search <từ_khóa>` | Tìm giao dịch theo ghi chú và xem theo trang |
+| `/edit <mã_ngắn> amount=... date=DD/MM/YYYY note=...` | Sửa giao dịch đã lưu (có kiểm tra `revision`) |
 | `/delete <mã_ngắn>` | Xóa mềm giao dịch |
 | `/restore <mã_ngắn>` | Khôi phục giao dịch đã xóa mềm |
 | `/export [YYYY-MM]` | Xuất tệp CSV (UTF-8 BOM, mở đẹp bằng Excel) |
@@ -141,3 +141,5 @@ npm test            # Chạy toàn bộ bộ kiểm thử Vitest (gồm SQLite t
 | `/quick [add\|delete]` | Mẫu nhanh 1 chạm (hỗ trợ gõ tự nhiên `cà phê sáng 35k tiền mặt` hoặc dùng `\|`) |
 | `/debt [all\|add\|settle\|delete]` | Sổ theo dõi Vay / Cho vay / Ứng tiền (có nút Đã trả 1 chạm) |
 | `/ask <câu hỏi>` | Hỏi AI phân tích chi tiêu dựa trên số liệu D1 thật |
+
+Mỗi trang hiển thị tối đa 10 giao dịch. Dùng **Trang trước** và **Trang sau** để đổi trang trong cùng tin nhắn. Với `/month`, `/year` và `/report`, chọn **Xem giao dịch** bên dưới báo cáo, sau đó chọn **Quay lại báo cáo** để xem lại tổng kết. `/today` và `/day` hiển thị chi tiết ngay dưới tổng kết ở trang đầu.

@@ -1,3 +1,6 @@
+import { navigateBrowser } from './pagination';
+import { helpPage } from './help';
+import { batchTotals, transactionList, preview as formatBatchDraftPreview, settlement, budgetText, warnBudget } from './messages';
 import {
   applyDraftEdit,
   bytesToDataUrl,
@@ -11,7 +14,7 @@ import { listCategories } from '../db/categories';
 import { settleDebt } from '../db/debts';
 import {
   createPendingAction,
-  deletePendingAction,
+  cancelPendingAction,
   findPendingActionByMessageId,
   getPendingAction,
   pendingConfirmation,
@@ -31,8 +34,8 @@ import type {
 } from '../types';
 import { newId } from '../utils/crypto';
 import { parseTransactionsCsv } from '../utils/csv';
-import { formatDisplayDate, formatDisplayMonth, todayInTimezone } from '../utils/datetime';
-import { escapeHtml, formatVnd } from '../utils/format';
+import { todayInTimezone } from '../utils/datetime';
+import { formatVnd } from '../utils/format';
 import { type InlineKeyboardButton, TelegramClient } from './client';
 import { handleSlashCommand } from './commands';
 
@@ -77,6 +80,7 @@ export interface TelegramUpdate {
     id: string;
     from: { id: number };
     message?: {
+      text?: string;
       message_id: number;
       chat: { id: number };
     };
@@ -113,66 +117,6 @@ export function pickBestPhotoFileId(photos: TelegramPhotoSize[]): string | null 
     (a, b) => (a.file_size ?? a.width * a.height) - (b.file_size ?? b.width * b.height),
   );
   return sortedBySize[0]?.file_id ?? null;
-}
-
-function formatSingleDraftPreview(draft: ParsedTransactionDraft): string {
-  const typeLabel =
-    draft.type === 'INCOME'
-      ? 'THU NHẬP'
-      : draft.type === 'TRANSFER'
-        ? 'CHUYỂN VÍ'
-        : 'CHI TIÊU';
-
-  const lines = [
-    `<b>Xác nhận giao dịch (${typeLabel}):</b>`,
-    '',
-    `• Số tiền: <b>${formatVnd(draft.amount)}</b>`,
-    `• Ngày: <code>${formatDisplayDate(draft.date)}</code>`,
-  ];
-
-  if (draft.type === 'TRANSFER') {
-    lines.push(`• Từ ví: <b>${escapeHtml(draft.walletName)}</b>`);
-    lines.push(`• Sang ví: <b>${escapeHtml(draft.toWalletName)}</b>`);
-  } else {
-    lines.push(`• Ví: <b>${escapeHtml(draft.walletName)}</b>`);
-    lines.push(`• Danh mục: <b>${escapeHtml(draft.categoryName)}</b>`);
-  }
-
-  if (draft.note) {
-    lines.push(`• Ghi chú: ${escapeHtml(draft.note)}`);
-  }
-
-  lines.push('');
-  lines.push('<i>Mẹo: Reply tin nhắn này để sửa nhanh (VD: "55k", "hôm qua", "ghi chú ăn trưa").</i>');
-
-  return lines.join('\n');
-}
-
-function formatBatchDraftPreview(drafts: ParsedTransactionDraft[]): string {
-  if (drafts.length === 1 && drafts[0]) {
-    return formatSingleDraftPreview(drafts[0]);
-  }
-
-  const totalAmount = drafts.reduce((sum, d) => sum + d.amount, 0);
-  const lines = [
-    `<b>Xác nhận ${drafts.length} giao dịch:</b>`,
-    '',
-    ...drafts.map((d, idx) => {
-      const sign = d.type === 'INCOME' ? '+' : d.type === 'EXPENSE' ? '-' : '⇄';
-      const detail =
-        d.type === 'TRANSFER'
-          ? `${escapeHtml(d.walletName)} → ${escapeHtml(d.toWalletName)}`
-          : `${escapeHtml(d.categoryName)} (${escapeHtml(d.walletName)})`;
-      const notePart = d.note ? ` — ${escapeHtml(d.note)}` : '';
-      return `${idx + 1}. ${formatDisplayDate(d.date)} | <b>${sign}${formatVnd(d.amount)}</b> | ${detail}${notePart}`;
-    }),
-    '',
-    `Tổng giá trị: <b>${formatVnd(totalAmount)}</b>`,
-    '',
-    '<i>Mẹo: Reply tin nhắn này để sửa nhanh (VD: "dòng 1 đổi thành 55k", "đổi tất cả sang ví VCB").</i>',
-  ];
-
-  return lines.join('\n');
 }
 
 export function buildPreviewKeyboard(
@@ -214,6 +158,18 @@ function chunkButtons(buttons: InlineKeyboardButton[], perRow = 2): InlineKeyboa
   return rows;
 }
 
+// Closed drafts keep only a status until the existing expiry cleanup.
+async function draftStatus(db: D1Database, token: string, chatId: string): Promise<string> {
+  const row = await db.prepare(
+    'SELECT action_type, expires_at FROM telegram_pending_actions WHERE id = ? AND chat_id = ?',
+  ).bind(token, chatId).first<{ action_type: string; expires_at: string }>();
+  if (!row) return 'Bản nháp không còn khả dụng. Kiểm tra bằng /recent.';
+  if (row.action_type === 'SAVED') return 'Giao dịch đã được lưu. Xem bằng /recent.';
+  if (row.action_type === 'CANCELLED') return 'Bản nháp đã bị hủy.';
+  if (row.expires_at < new Date().toISOString()) return 'Bản nháp đã hết hạn. Hãy gửi lại nội dung.';
+  return 'Bản nháp đã thay đổi. Hãy kiểm tra lại.';
+}
+
 export class UpdateRegistrationError extends Error {}
 
 function clarification(text: string, today: string): string {
@@ -223,10 +179,10 @@ function clarification(text: string, today: string): string {
     }
     const { price, ambiguous } = moneyInClause(clause);
     if (!price || ambiguous) {
-      return `Chưa rõ số tiền cho “${escapeHtml(clause.slice(0, 100))}”. Chưa lưu khoản nào. Vui lòng gửi lại đầy đủ, ví dụ: <code>phở 45k, cà phê 25k</code>.`;
+      return `Chưa rõ số tiền cho “${clause.slice(0, 100)}”. Chưa lưu khoản nào. Vui lòng gửi lại đầy đủ, ví dụ: phở 45k, cà phê 25k.`;
     }
   }
-  return 'Chưa thể xác nhận đủ các khoản. Vui lòng tách thành từng tin nhắn, ví dụ: <code>ăn phở 45k</code>.';
+  return 'Chưa thể xác nhận đủ các khoản. Vui lòng tách thành từng tin nhắn, ví dụ: ăn phở 45k.';
 }
 
 export async function handleTelegramUpdate(
@@ -296,28 +252,41 @@ async function processRegisteredUpdate(
       return;
     }
 
+    if (action === 'pg') {
+      await navigateBrowser(env.DB, tg, chatId, messageId, cb.id, data, cb.message?.text);
+      return;
+    }
+
+    if (action === 'help') {
+      const page = helpPage(token);
+      await tg.answerCallbackQuery(cb.id);
+      await tg.editMessageText(chatId, messageId, page.text, { inlineKeyboard: page.inlineKeyboard });
+      return;
+    }
+
     if (action === 'cancel') {
-      await deletePendingAction(env.DB, token, chatId);
-      await tg.answerCallbackQuery(cb.id, 'Đã hủy.');
-      await tg.editMessageText(chatId, messageId, 'Đã hủy giao dịch.');
+      if (!await cancelPendingAction(env.DB, token, chatId)) {
+        await tg.answerCallbackQuery(cb.id, await draftStatus(env.DB, token, chatId));
+        return;
+      }
+      await tg.answerCallbackQuery(cb.id, 'Đã hủy bản nháp.');
+      await tg.editMessageText(chatId, messageId, 'Đã hủy bản nháp.');
       return;
     }
 
     if (action === 'ds') {
+      let result;
       try {
-        const tz = await getTimezone(env.DB);
-        const today = todayInTimezone(tz);
-        const { debt, transaction } = await settleDebt(env.DB, token, today);
-        await tg.answerCallbackQuery(cb.id, `Đã tất toán với ${debt.person}!`);
-        await tg.sendMessage(
-          chatId,
-          `<b>Đã tất toán khoản ${debt.direction === 'LENT' ? 'cho vay' : 'đi vay'} với ${escapeHtml(debt.person)}</b>\n` +
-            `• Đã tự ghi giao dịch ${transaction.type} <b>${formatVnd(transaction.amount)}</b> (<code>${transaction.id.slice(0, 8)}</code>) vào ví <b>${escapeHtml(debt.walletName)}</b>.`,
-        );
+        const today = todayInTimezone(await getTimezone(env.DB));
+        result = await settleDebt(env.DB, token, today);
       } catch (err) {
-        const msg = err instanceof AppError ? err.message : 'Không thể tất toán khoản này.';
-        await tg.answerCallbackQuery(cb.id, msg);
+        await tg.answerCallbackQuery(cb.id, err instanceof AppError ? err.message : 'Hãy kiểm tra /debt trước khi thử lại.');
+        return;
       }
+      await Promise.allSettled([
+        tg.answerCallbackQuery(cb.id, 'Đã tất toán. Kiểm tra bằng /recent.'),
+        tg.sendMessage(chatId, settlement(result.debt, result.transaction)),
+      ]);
       return;
     }
 
@@ -371,12 +340,7 @@ async function processRegisteredUpdate(
       const pending = await getPendingAction<PendingBatchTransactions>(env.DB, token, chatId);
       const draft = pending?.payload.drafts[0];
       if (!pending || !draft) {
-        await tg.answerCallbackQuery(cb.id, 'Yêu cầu đã hết hạn hoặc đã xử lý.');
-        await tg.editMessageText(
-          chatId,
-          messageId,
-          'Yêu cầu xác nhận đã hết hạn hoặc đã được xử lý trước đó.',
-        );
+        await tg.answerCallbackQuery(cb.id, await draftStatus(env.DB, token, chatId));
         return;
       }
 
@@ -397,16 +361,16 @@ async function processRegisteredUpdate(
           const isCurrent =
             action === 'etw' ? w.id === draft.toWalletId : w.id === draft.walletId;
           return {
-            text: isCurrent ? `✓ ${w.name}` : w.name,
+            text: isCurrent ? `${w.name} (đang chọn)` : w.name,
             callback_data: `${selectAction}:${token}:${idx}`,
           };
         });
         const label = action === 'etw' ? 'Chọn ví đích mới:' : 'Chọn ví mới:';
         await tg.answerCallbackQuery(cb.id);
-        await tg.editMessageText(chatId, messageId, `<b>${label}</b>`, {
+        await tg.editMessageText(chatId, messageId, `${label}`, {
           inlineKeyboard: [
             ...chunkButtons(buttons, 2),
-            [{ text: '← Quay lại', callback_data: `bk:${token}` }],
+            [{ text: 'Quay lại', callback_data: `bk:${token}` }],
           ],
         });
         return;
@@ -419,14 +383,14 @@ async function processRegisteredUpdate(
         }
         const categories = await listCategories(env.DB, { type: draft.type });
         const buttons: InlineKeyboardButton[] = categories.map((cat, idx) => ({
-          text: cat.id === draft.categoryId ? `✓ ${cat.name}` : cat.name,
+          text: cat.id === draft.categoryId ? `${cat.name} (đang chọn)` : cat.name,
           callback_data: `sc:${token}:${idx}`,
         }));
         await tg.answerCallbackQuery(cb.id);
-        await tg.editMessageText(chatId, messageId, '<b>Chọn danh mục mới:</b>', {
+        await tg.editMessageText(chatId, messageId, 'Chọn danh mục mới', {
           inlineKeyboard: [
             ...chunkButtons(buttons, 2),
-            [{ text: '← Quay lại', callback_data: `bk:${token}` }],
+            [{ text: 'Quay lại', callback_data: `bk:${token}` }],
           ],
         });
         return;
@@ -437,12 +401,7 @@ async function processRegisteredUpdate(
       const pending = await getPendingAction<PendingBatchTransactions>(env.DB, token, chatId);
       const draft = pending?.payload.drafts[0];
       if (!pending || !draft) {
-        await tg.answerCallbackQuery(cb.id, 'Yêu cầu đã hết hạn hoặc đã xử lý.');
-        await tg.editMessageText(
-          chatId,
-          messageId,
-          'Yêu cầu xác nhận đã hết hạn hoặc đã được xử lý trước đó.',
-        );
+        await tg.answerCallbackQuery(cb.id, await draftStatus(env.DB, token, chatId));
         return;
       }
 
@@ -478,10 +437,13 @@ async function processRegisteredUpdate(
           draft.walletId = chosen.id;
           draft.walletName = chosen.name;
         }
-        await updatePendingAction(env.DB, token, chatId, {
+        if (!await updatePendingAction(env.DB, token, chatId, {
           ...pending.payload,
           previewMessageId: messageId,
-        });
+        })) {
+          await tg.answerCallbackQuery(cb.id, await draftStatus(env.DB, token, chatId));
+          return;
+        }
         await tg.answerCallbackQuery(cb.id, `Đã đổi sang ví ${chosen.name}`);
         await tg.editMessageText(chatId, messageId, formatBatchDraftPreview(drafts), {
           inlineKeyboard: buildPreviewKeyboard(token, drafts),
@@ -502,10 +464,13 @@ async function processRegisteredUpdate(
         }
         draft.categoryId = chosen.id;
         draft.categoryName = chosen.name;
-        await updatePendingAction(env.DB, token, chatId, {
+        if (!await updatePendingAction(env.DB, token, chatId, {
           ...pending.payload,
           previewMessageId: messageId,
-        });
+        })) {
+          await tg.answerCallbackQuery(cb.id, await draftStatus(env.DB, token, chatId));
+          return;
+        }
         await tg.answerCallbackQuery(cb.id, `Đã đổi danh mục: ${chosen.name}`);
         await tg.editMessageText(chatId, messageId, formatBatchDraftPreview(drafts), {
           inlineKeyboard: buildPreviewKeyboard(token, drafts),
@@ -520,12 +485,7 @@ async function processRegisteredUpdate(
       >(env.DB, token, chatId);
 
       if (!pending) {
-        await tg.answerCallbackQuery(cb.id, 'Yêu cầu đã hết hạn hoặc đã xử lý.');
-        await tg.editMessageText(
-          chatId,
-          messageId,
-          'Yêu cầu xác nhận đã hết hạn hoặc đã được xử lý trước đó.',
-        );
+        await tg.answerCallbackQuery(cb.id, await draftStatus(env.DB, token, chatId));
         return;
       }
 
@@ -563,8 +523,8 @@ async function processRegisteredUpdate(
         const balanceLines = wallets
           .filter((w) => touchedWalletIds.has(w.id))
           .map((w) => {
-            const negMark = w.balance < 0 ? ' (Âm)' : '';
-            return `• Số dư <b>${escapeHtml(w.name)}</b>: <code>${formatVnd(w.balance)}</code>${negMark}`;
+            const negMark = w.balance < 0 ? ' (số dư âm)' : '';
+            return `Số dư ${w.name}: ${formatVnd(w.balance)}${negMark}`;
           });
 
         // Check budget alerts for any EXPENSE months/categories touched
@@ -584,63 +544,33 @@ async function processRegisteredUpdate(
           const month = b.month;
           const categoryIds = expenseMonths.get(month)!;
           const relevant = !b.categoryId || categoryIds.has(b.categoryId);
-          if (relevant && (b.status === 'REACHED' || b.status === 'EXCEEDED')) {
-            const label =
-              b.status === 'EXCEEDED' ? 'VƯỢT HẠN MỨC' : 'ĐẠT HẠN MỨC';
-            budgetWarnings.push(
-              `• Cảnh báo ngân sách <b>${escapeHtml(b.categoryName)}</b> (${formatDisplayMonth(month)}): ${label} (${b.percentUsed}% — ${formatVnd(b.spent)}/${formatVnd(b.amount)})`,
-            );
-          }
+          if (relevant && warnBudget(b)) budgetWarnings.push(budgetText(b, true));
         }
 
         const MAX_SAVED_LINES = 15;
-        const savedLines =
-          saved.length === 1 && saved[0] && drafts[0]
-            ? [
-                `<b>Đã lưu giao dịch</b> (<code>${saved[0].id.slice(0, 8)}</code>)`,
-                `• ${formatDisplayDate(saved[0].date)} | <b>${formatVnd(saved[0].amount)}</b> (${saved[0].type})`,
-                saved[0].type === 'TRANSFER'
-                  ? `• ${escapeHtml(drafts[0].walletName)} → ${escapeHtml(drafts[0].toWalletName)}`
-                  : `• ${escapeHtml(drafts[0].categoryName)} — ${escapeHtml(drafts[0].walletName)}`,
-                ...(saved[0].note ? [`• Ghi chú: ${escapeHtml(saved[0].note)}`] : []),
-              ]
-            : [
-                `<b>Đã lưu ${saved.length} giao dịch:</b>`,
-                ...saved.slice(0, MAX_SAVED_LINES).map((tx, idx) => {
-                  const d = drafts[idx];
-                  const sign = tx.type === 'INCOME' ? '+' : tx.type === 'EXPENSE' ? '-' : '⇄';
-                  const label =
-                    tx.type === 'TRANSFER'
-                      ? `${escapeHtml(d?.walletName ?? '')} → ${escapeHtml(d?.toWalletName ?? '')}`
-                      : `${escapeHtml(d?.categoryName ?? '')} (${escapeHtml(d?.walletName ?? '')})`;
-                  return `• <code>${tx.id.slice(0, 8)}</code> | ${formatDisplayDate(tx.date)} | <b>${sign}${formatVnd(tx.amount)}</b> | ${label}`;
-                }),
-                ...(saved.length > MAX_SAVED_LINES
-                  ? [`<i>... và ${saved.length - MAX_SAVED_LINES} giao dịch khác.</i>`]
-                  : []),
-              ];
-
+        const savedLines = [
+          saved.length === 1 ? 'Đã lưu giao dịch' : `Đã lưu ${saved.length} giao dịch`,
+          '',
+          transactionList(saved.slice(0, MAX_SAVED_LINES).map((tx, i) => ({ ...drafts[i]!, ...tx }))),
+          ...(saved.length > MAX_SAVED_LINES
+            ? [`Còn ${saved.length - MAX_SAVED_LINES} giao dịch khác. Xem bằng /recent.`] : []),
+        ];
         const fullMessage = [
           ...savedLines,
           ...(balanceLines.length > 0 ? ['', ...balanceLines] : []),
           ...(budgetWarnings.length > 0 ? ['', ...budgetWarnings] : []),
         ].join('\n');
 
-        await tg.answerCallbackQuery(cb.id, `Đã lưu ${saved.length} giao dịch!`);
+        await tg.answerCallbackQuery(cb.id, `Đã lưu ${saved.length} giao dịch.`);
         await tg.editMessageText(chatId, messageId, fullMessage);
       } catch (err) {
         if (committed) {
           console.error(JSON.stringify({ event: 'confirmation_response_failed' }));
-          await tg.sendMessage(chatId, 'Đã ghi sổ. Không tải được chi tiết xác nhận. Bạn có thể kiểm tra bằng /day.');
+          await tg.sendMessage(chatId, 'Đã lưu giao dịch. Xem chi tiết bằng /recent.');
           return;
         }
-        if (err instanceof AppError && err.code === 'DUPLICATE_REQUEST') {
-          await tg.answerCallbackQuery(cb.id, 'Giao dịch đã được ghi trước đó.');
-          await tg.editMessageText(
-            chatId,
-            messageId,
-            'Giao dịch này đã được ghi nhận trước đó (chống trùng lặp).',
-          );
+        if (err instanceof AppError && (err.code === 'DUPLICATE_REQUEST' || err.code === 'CONFLICT')) {
+          await tg.answerCallbackQuery(cb.id, await draftStatus(env.DB, token, chatId));
           return;
         }
         // Keep the preview and buttons intact for a fresh callback after a storage failure.
@@ -697,7 +627,7 @@ async function processRegisteredUpdate(
     if (wallets.length === 0) {
       await tg.sendMessage(
         chatId,
-        'Bạn cần tạo ít nhất một ví trước khi ghi giao dịch.\nVí dụ: <code>/wallet Tiền mặt | CASH | 500k</code>',
+        'Bạn cần tạo ít nhất một ví trước khi ghi giao dịch.\nVí dụ: /wallet Tiền mặt | CASH | 500k',
       );
       return;
     }
@@ -740,11 +670,16 @@ async function processRegisteredUpdate(
           );
           if (drafts.length === 0) {
             await replyVoiceResult(
-              `<i>Nghe được: "${escapeHtml(transcript)}"</i>\n\n${clarification(transcript, today)}`,
+              `Nghe được: "${transcript}"\n\n${clarification(transcript, today)}`,
             );
             return;
           }
 
+          const previewText = `Nghe được: "${transcript}"\n\n${formatBatchDraftPreview(drafts)}`;
+          if (previewText.length > 4000) {
+            await replyVoiceResult('Bản xem trước quá dài. Hãy chia thành các tin nhắn ngắn hơn.');
+            return;
+          }
           const pendingPayload: PendingBatchTransactions = {
             drafts: drafts.map((d) => ({ ...d, requestId: newId() })),
             previewMessageId: statusMsgId ?? undefined,
@@ -758,7 +693,6 @@ async function processRegisteredUpdate(
           );
           await pruneExpiredPendingActions(env.DB);
 
-          const previewText = `<i>Nghe được: "${escapeHtml(transcript)}"</i>\n\n${formatBatchDraftPreview(drafts)}`;
           const keyboard = buildPreviewKeyboard(token, drafts);
 
           if (statusMsgId !== null) {
@@ -806,7 +740,7 @@ async function processRegisteredUpdate(
     if (wallets.length === 0) {
       await tg.sendMessage(
         chatId,
-        'Bạn cần tạo ít nhất một ví trước khi nhập CSV.\nVí dụ: <code>/wallet Tiền mặt | CASH | 500k</code>',
+        'Bạn cần tạo ít nhất một ví trước khi nhập CSV.\nVí dụ: /wallet Tiền mặt | CASH | 500k',
       );
       return;
     }
@@ -822,10 +756,10 @@ async function processRegisteredUpdate(
     const parsed = parseTransactionsCsv(csvText, wallets, categories, today);
 
     if (parsed.drafts.length === 0) {
-      const errLines = parsed.errors.slice(0, 6).map((e) => `• ${escapeHtml(e)}`);
+      const errLines = parsed.errors.slice(0, 6).map((e) => `${e}`);
       await tg.sendMessage(
         chatId,
-        ['<b>Không thể nhập tệp CSV:</b>', '', ...errLines].join('\n'),
+        ['Không thể nhập tệp CSV', '', ...errLines].join('\n'),
       );
       return;
     }
@@ -834,25 +768,21 @@ async function processRegisteredUpdate(
     const token = await createPendingAction(env.DB, chatId, 'CREATE_TRANSACTION', pendingPayload);
     ctx.waitUntil(pruneExpiredPendingActions(env.DB));
 
-    const totalAmount = parsed.drafts.reduce((sum, d) => sum + d.amount, 0);
     const previewLines = [
-      `<b>Xác nhận nhập CSV (${parsed.drafts.length}/${parsed.totalRows} dòng hợp lệ):</b>`,
+      `Xác nhận nhập CSV (${parsed.drafts.length}/${parsed.totalRows} dòng hợp lệ)`,
       '',
-      `• Tổng giá trị: <b>${formatVnd(totalAmount)}</b>`,
-      ...parsed.drafts.slice(0, 5).map((d, idx) => {
-        const sign = d.type === 'INCOME' ? '+' : d.type === 'EXPENSE' ? '-' : '⇄';
-        return `${idx + 1}. ${formatDisplayDate(d.date)} | <b>${sign}${formatVnd(d.amount)}</b> | ${escapeHtml(d.walletName)}${d.note ? ` — ${escapeHtml(d.note)}` : ''}`;
-      }),
+      batchTotals(parsed.drafts),
+      '', transactionList(parsed.drafts.slice(0, 5), true),
       ...(parsed.drafts.length > 5
-        ? [`<i>... và ${parsed.drafts.length - 5} giao dịch khác.</i>`]
+        ? [`... và ${parsed.drafts.length - 5} giao dịch khác.`]
         : []),
     ];
 
     if (parsed.errors.length > 0) {
       previewLines.push(
         '',
-        `<b>Bỏ qua ${parsed.errors.length} dòng lỗi:</b>`,
-        ...parsed.errors.slice(0, 5).map((e) => `• ${escapeHtml(e)}`),
+        `Bỏ qua ${parsed.errors.length} dòng lỗi`,
+        ...parsed.errors.slice(0, 5).map((e) => `${e}`),
       );
     }
 
@@ -899,7 +829,7 @@ async function processRegisteredUpdate(
     if (wallets.length === 0) {
       await tg.sendMessage(
         chatId,
-        'Bạn cần tạo ít nhất một ví trước khi ghi giao dịch.\nVí dụ: <code>/wallet Tiền mặt | CASH | 500k</code>',
+        'Bạn cần tạo ít nhất một ví trước khi ghi giao dịch.\nVí dụ: /wallet Tiền mặt | CASH | 500k',
       );
       return;
     }
@@ -943,11 +873,16 @@ async function processRegisteredUpdate(
 
           if (drafts.length === 0) {
             await replyResult(
-              'Chưa nhận diện được giao dịch tài chính từ ảnh này. Bạn có thể chụp rõ hơn phần tổng tiền hoặc gửi kèm chú thích (ví dụ: <code>ăn trưa 50k</code>).',
+              'Chưa nhận diện được giao dịch tài chính từ ảnh này. Bạn có thể chụp rõ hơn phần tổng tiền hoặc gửi kèm chú thích (ví dụ: ăn trưa 50k).',
             );
             return;
           }
 
+          const previewText = formatBatchDraftPreview(drafts);
+          if (previewText.length > 4000) {
+            await replyResult('Bản xem trước quá dài. Hãy chia thành các tin nhắn ngắn hơn.');
+            return;
+          }
           const pendingPayload: PendingBatchTransactions = {
             drafts: drafts.map((d) => ({ ...d, requestId: newId() })),
             previewMessageId: statusMsgId ?? undefined,
@@ -963,11 +898,11 @@ async function processRegisteredUpdate(
 
           const keyboard = buildPreviewKeyboard(token, drafts);
           if (statusMsgId !== null) {
-            await tg.editMessageText(chatId, statusMsgId, formatBatchDraftPreview(drafts), {
+            await tg.editMessageText(chatId, statusMsgId, previewText, {
               inlineKeyboard: keyboard,
             });
           } else {
-            const sentMsgId = await tg.sendMessage(chatId, formatBatchDraftPreview(drafts), {
+            const sentMsgId = await tg.sendMessage(chatId, previewText, {
               inlineKeyboard: keyboard,
             });
             if (sentMsgId !== null) {
@@ -1007,7 +942,7 @@ async function processRegisteredUpdate(
   if (wallets.length === 0) {
     await tg.sendMessage(
       chatId,
-      'Bạn cần tạo ít nhất một ví trước khi ghi giao dịch.\nVí dụ: <code>/wallet Tiền mặt | CASH | 500k</code>',
+      'Bạn cần tạo ít nhất một ví trước khi ghi giao dịch.\nVí dụ: /wallet Tiền mặt | CASH | 500k',
     );
     return;
   }
@@ -1035,7 +970,7 @@ async function processRegisteredUpdate(
       if (editedDrafts.length === 0) {
         await tg.sendMessage(
           chatId,
-          'Chưa hiểu yêu cầu chỉnh sửa. Bạn có thể nhắn ngắn gọn như: <code>55k</code>, <code>hôm qua</code>, <code>ví VCB</code>, hoặc <code>ghi chú ăn trưa</code>.',
+          'Chưa hiểu yêu cầu chỉnh sửa. Bạn có thể nhắn ngắn gọn như: 55k, hôm qua, ví VCB, hoặc ghi chú ăn trưa.',
         );
         return;
       }
@@ -1048,7 +983,14 @@ async function processRegisteredUpdate(
         previewMessageId: repliedToId,
       };
 
-      await updatePendingAction(env.DB, pending.id, chatId, nextPayload);
+      if (formatBatchDraftPreview(nextPayload.drafts).length > 4000) {
+        await tg.sendMessage(chatId, 'Nội dung quá dài. Bản nháp vẫn giữ nguyên.');
+        return;
+      }
+      if (!await updatePendingAction(env.DB, pending.id, chatId, nextPayload)) {
+        await tg.sendMessage(chatId, await draftStatus(env.DB, pending.id, chatId));
+        return;
+      }
       await tg.editMessageText(chatId, repliedToId, formatBatchDraftPreview(nextPayload.drafts), {
         inlineKeyboard: buildPreviewKeyboard(pending.id, nextPayload.drafts),
       });
@@ -1075,7 +1017,7 @@ async function processRegisteredUpdate(
 
   const preview = formatBatchDraftPreview(drafts);
   if (preview.length > 4000) {
-    await deletePendingAction(env.DB, token, chatId);
+    await cancelPendingAction(env.DB, token, chatId);
     await tg.sendMessage(chatId, 'Bản xem trước quá dài. Vui lòng chia thành các tin nhắn ngắn hơn.');
     return;
   }
