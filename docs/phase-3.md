@@ -107,9 +107,9 @@ Thanh tiến độ dừng ở 100%. Nhãn vẫn hiển thị tỷ lệ thực t�
 
 ### P0 — Dựng nền tảng và khóa truy cập
 
-- [ ] Tạo nhánh `feat/phase-3-dashboard` từ phiên bản đã tích hợp Phase 2.5. Thiết lập `npm run dev:dashboard`, `build:dashboard`, `test:dashboard` và `deploy:dashboard`. Tất cả lệnh Dashboard chỉ định rõ cấu hình riêng.
+- [ ] Tạo nhánh `feat/phase-3-web-dashboard` từ phiên bản đã tích hợp Phase 2.5. Thiết lập `npm run dev:dashboard`, `build:dashboard`, `test:dashboard` và `deploy:dashboard`. Tất cả lệnh Dashboard chỉ định rõ cấu hình riêng.
 - [ ] Dùng D1 cục bộ với migration hiện có và dữ liệu giả. Xác thực thử chỉ tồn tại trong môi trường test. Thiếu cấu hình xác thực khi chạy thật phải từ chối truy cập trước khi đọc DB.
-- [ ] Deploy khung không có binding D1 thật lên `finance-dashboard.<subdomain>.workers.dev`. Đặt tường minh `"preview_urls": false` trong `dashboard/wrangler.jsonc` để tắt URL preview công khai. Bật [Cloudflare Access riêng cho Worker này](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/), chỉ cho phép email chủ sổ qua OTP hoặc Google. Giữ nguyên khả năng Telegram gọi webhook.
+- [ ] Deploy khung không có binding D1 thật lên `finance-dashboard.<subdomain>.workers.dev`. Đặt tường minh `"preview_urls": false`, `compatibility_date` mới và bật `observability.enabled` cùng `observability.traces.enabled` trong `dashboard/wrangler.jsonc`. Bật [Cloudflare Access riêng cho Worker này](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/), chỉ cho phép email chủ sổ qua OTP hoặc Google. Giữ nguyên khả năng Telegram gọi webhook.
 - [ ] Mọi API [xác minh JWT của Access](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/) gồm chữ ký (cache JWKS trong bộ nhớ isolate), issuer, audience, thời hạn và danh tính cho phép. Không tin riêng header email. Không ghi token, nội dung giao dịch hoặc tham số tìm kiếm vào log. Trả `Cache-Control: private, no-store` cho dữ liệu tài chính.
 - [ ] Kiểm tra trình duyệt ẩn danh, tài khoản ngoài danh sách, JWT sai hoặc hết hạn, gọi API trực tiếp và URL preview. Chỉ gắn D1 production sau khi các kiểm tra truy cập đạt.
 
@@ -124,9 +124,9 @@ Thanh tiến độ dừng ở 100%. Nhãn vẫn hiển thị tỷ lệ thực t�
 | Ví và danh mục | Số dư từng ví, danh mục thu chi và bộ lọc | `GET /api/wallets`, `GET /api/categories` |
 | Ngân sách | Đã dùng, còn lại, đạt hoặc vượt hạn mức tháng | `GET /api/budgets?month=YYYY-MM` |
 
-Dùng `getPeriodSummary`, `listTransactions`, `listWalletsWithBalances` và `listBudgetsWithUsage`. Bổ sung truy vấn nhóm theo tháng hoặc danh mục cho biểu đồ nếu cần. Chọn đúng một tháng theo múi giờ của sổ, dùng VND nguyên. Loại giao dịch xóa mềm khỏi báo cáo. Chuyển ví làm đổi số dư từng ví, không cộng vào thu chi. Phân biệt số dư hiện tại với chênh lệch trong tháng đã chọn.
+Dùng `getPeriodSummary`, `listTransactions`, `listTransactionPage` (phân trang theo cursor/keyset thay cho `OFFSET` sâu), `listWalletsWithBalances` và `listBudgetsWithUsage`. Bổ sung truy vấn gom nhóm 6 tháng trong một câu SQL (`GROUP BY substr(date, 1, 7), type` theo khoảng `date BETWEEN ? AND ?`) và ưu tiên lọc khoảng ngày `date BETWEEN` để tận dụng chỉ mục D1. Chọn đúng một tháng theo múi giờ của sổ, dùng VND nguyên. Loại giao dịch xóa mềm khỏi báo cáo. Chuyển ví làm đổi số dư từng ví, không cộng vào thu chi. Phân biệt số dư hiện tại với chênh lệch trong tháng đã chọn.
 
-Trên điện thoại, ưu tiên số dư, thu chi và danh sách giao dịch. Trên máy tính, đặt biểu đồ và bảng chi tiết cạnh nhau khi đủ rộng. Có trạng thái đang tải, chưa có giao dịch, mất kết nối và phiên đăng nhập hết hạn. Biểu đồ có số liệu dạng chữ và không chỉ dùng màu để báo vượt ngân sách.
+Trên điện thoại, ưu tiên số dư, thu chi và danh sách giao dịch. Trên máy tính, đặt biểu đồ và bảng chi tiết cạnh nhau khi đủ rộng. Có trạng thái đang tải, chưa có giao dịch, mất kết nối và phiên đăng nhập hết hạn (phát hiện qua HTTP `401`, phản hồi không phải JSON hoặc chuyển hướng Access dạng `opaqueredirect` khi gọi `fetch('/api/*')` với `redirect: 'manual'`, kèm nút tải lại toàn trang để đăng nhập lại). Biểu đồ có số liệu dạng chữ và không chỉ dùng màu để báo vượt ngân sách.
 
 **Nghiệm thu** — So sánh cùng kỳ với Telegram trên sổ mẫu có chuyển ví, hoàn tác và giao dịch sát ranh giới tháng. Sau khi ghi bằng bot và tải lại trang, số dư và giao dịch khớp. Các phương thức ghi bị từ chối. Binding D1 vẫn có quyền ghi về mặt kỹ thuật nên cần kiểm thử giới hạn tại API.
 
