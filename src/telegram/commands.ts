@@ -274,9 +274,9 @@ export async function handleSlashCommand(
           'Số dư các ví hiện tại',
           '',
           ...activeWallets.map((w) => {
-            const defTag = activeWallets.length > 1 && w.id === effectiveDefaultId ? ', Mặc định' : '';
+            const defMark = activeWallets.length > 1 && w.id === effectiveDefaultId ? '*' : '';
             const negTag = w.balance < 0 ? ' (số dư âm)' : '';
-            return `• ${w.name} (${walletTypes[w.type]}${defTag}): ${formatVnd(w.balance)}${negTag}`;
+            return `• ${w.name}${defMark} (${walletTypes[w.type]}): ${formatVnd(w.balance)}${negTag}`;
           }),
           '',
           `Tổng tài sản: ${formatVnd(totalAssets)}` +

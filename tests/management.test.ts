@@ -118,7 +118,7 @@ it('sets a default wallet via command or button and prioritizes it in listWallet
   expect((await listWallets(db)).map(w => w.name)).toEqual(['Tiền mặt', 'ACB']);
 
   const balance = await send('/balance');
-  expect(balance.text).toContain('• Tiền mặt (Tiền mặt, Mặc định): 500.000 đ');
+  expect(balance.text).toContain('• Tiền mặt* (Tiền mặt): 500.000 đ');
 });
 
 it('lets the user pick a wallet first when clicking Sửa ví', async () => {
