@@ -65,7 +65,7 @@ export async function runDailyCron(env: AppEnv, overrideToday?: string): Promise
       if (lines.length > 0) lines.push('');
       lines.push('Giao dịch định kỳ chưa thể ghi');
       for (const { rule, reason } of skipped) {
-        lines.push(`${rule.name}: ${reason}`);
+        lines.push(`• ${rule.name}: ${reason}`);
       }
     }
 

@@ -77,7 +77,7 @@ it.each(['/month 02/2026', '/year 2026', '/report 01/02/2026 | 28/02/2026'])(
     expect(buttons(last).map(b => b.text)).not.toContain('Trang sau');
     const text = [first, second, last].map(m => m.text).join('\n');
     expect(text).not.toContain('Năm trước');
-    expect(new Set(text.match(/Mã: \w+/g)).size).toBe(22);
+    expect(new Set(text.match(/^• [a-f0-9]{8} \| /gm)).size).toBe(22);
     expect((await click(last, 'Trang trước')).text).toBe(second.text);
     expect((await click(second, 'Quay lại báo cáo')).text).toBe(report.text);
   },
@@ -86,11 +86,11 @@ it.each(['/month 02/2026', '/year 2026', '/report 01/02/2026 | 28/02/2026'])(
 it.each(['/today', '/day 28/02/2026', '/recent', '/search ' + search])(
   '%s navigates through ties without duplicate entries', async cmd => {
     const first = await run(cmd);
-    expect(first.text.match(/Mã: /g)).toHaveLength(10);
+    expect(first.text.match(/^• [a-f0-9]{8} \| /gm)).toHaveLength(10);
     const second = await click(first, 'Trang sau');
     const third = await click(second, 'Trang sau');
     const expected = cmd.startsWith('/search') ? 21 : cmd === '/recent' ? 23 : 22;
-    expect(new Set([first, second, third].flatMap(m => m.text.match(/Mã: \w+/g) ?? [])).size).toBe(expected);
+    expect(new Set([first, second, third].flatMap(m => m.text.match(/^• [a-f0-9]{8} \| /gm) ?? [])).size).toBe(expected);
     expect((await click(second, 'Trang trước')).text).toBe(first.text);
   },
 );
@@ -100,7 +100,7 @@ it('keeps explicit recent limits and handles long notes in one message', async (
   const first = await run('/recent 12');
   expect(first.text.length).toBeLessThanOrEqual(4096);
   const last = await click(first, 'Trang sau');
-  expect(last.text.match(/Mã: /g)).toHaveLength(2);
+  expect(last.text.match(/^• [a-f0-9]{8} \| /gm)).toHaveLength(2);
   expect(buttons(last).map(b => b.text)).not.toContain('Trang sau');
 });
 

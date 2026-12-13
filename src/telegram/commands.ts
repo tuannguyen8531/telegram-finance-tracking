@@ -242,7 +242,7 @@ export async function handleSlashCommand(
           '',
           ...activeWallets.map((w) => {
             const negTag = w.balance < 0 ? ' (số dư âm)' : '';
-            return `${w.name} (${walletTypes[w.type]}): ${formatVnd(w.balance)}${negTag}`;
+            return `• ${w.name} (${walletTypes[w.type]}): ${formatVnd(w.balance)}${negTag}`;
           }),
           '',
           `Tổng tài sản: ${formatVnd(totalAssets)}` +
@@ -258,10 +258,10 @@ export async function handleSlashCommand(
         const expense = categories.filter((c) => c.type === 'EXPENSE');
         const lines = [
           'Danh mục thu nhập',
-          income.map((c) => `${c.name}`).join('\n'),
+          income.map((c) => `• ${c.name}`).join('\n'),
           '',
           'Danh mục chi tiêu',
-          expense.map((c) => `${c.name}`).join('\n'),
+          expense.map((c) => `• ${c.name}`).join('\n'),
         ];
         await tg.sendMessage(chatId, lines.join('\n'));
         return;

@@ -24,20 +24,30 @@ function accounts(t: Entry): string {
 
 export function transactionList(entries: (ParsedTransactionDraft | TransactionDetail)[], numbered = false): string {
   let day = '';
-  return entries.map((t, i) => {
-    const header = day === t.date ? '' : `Ngày ${formatDisplayDate(t.date)}\n\n`;
-    day = t.date;
+  const blocks: string[] = [];
+  let currentLines: string[] = [];
+
+  for (let i = 0; i < entries.length; i++) {
+    const t = entries[i]!;
+    if (day !== t.date) {
+      if (currentLines.length) blocks.push(currentLines.join('\n'));
+      day = t.date;
+      currentLines = [`Ngày ${formatDisplayDate(t.date)}`];
+    }
     const note = (t.note ?? '').trim().replace(/\s+/g, ' ');
     const transfer = t.type === 'TRANSFER';
-    const title = note || (transfer ? 'Chuyển ví' : t.categoryName);
     const amount = transfer ? formatVnd(t.amount) : money(t.type, t.amount);
-    const number = numbered ? `${i + 1}. ` : '• ';
-    const code = 'id' in t ? ` | Mã: ${transactionCode(t.id)}` : '';
-    const detail = transfer
-      ? `Từ ${t.walletName} sang ${t.toWalletName}`
-      : (note && note !== t.categoryName ? `Mục: ${t.categoryName} | ` : '') + `Ví: ${t.walletName}`;
-    return `${header}${number}${title}: ${amount}${code}\n${detail}`;
-  }).join('\n\n');
+    const prefix = numbered ? `${i + 1}. ` : '• ';
+    const code = 'id' in t ? `${transactionCode(t.id)} | ` : '';
+    const desc = transfer
+      ? `${note || 'Chuyển ví'} (${t.walletName} → ${t.toWalletName})`
+      : note && note !== t.categoryName
+        ? `${note} (${t.categoryName})`
+        : t.categoryName;
+    currentLines.push(`${prefix}${code}${amount} | ${desc}`);
+  }
+  if (currentLines.length) blocks.push(currentLines.join('\n'));
+  return blocks.join('\n\n');
 }
 
 export function batchTotals(drafts: ParsedTransactionDraft[]): string {
@@ -53,12 +63,13 @@ export function preview(drafts: ParsedTransactionDraft[]): string {
   const batch = drafts.length > 1;
   const title = batch ? `Xác nhận ${drafts.length} giao dịch` : 'Xác nhận giao dịch';
   const hint = batch ? 'dòng 1 đổi thành 55k' : '55k hoặc hôm qua';
+  const walletLine = !batch && drafts[0] && drafts[0].type !== 'TRANSFER' ? `\n• Ví: ${drafts[0].walletName}` : '';
   const totals = batch ? `\n\n${batchTotals(drafts)}` : '';
-  return `${title}\n\n${transactionList(drafts, batch)}${totals}\n\nTrả lời tin nhắn này để sửa, ví dụ: ${hint}.`;
+  return `${title}\n\n${transactionList(drafts, batch)}${walletLine}${totals}\n\nTrả lời tin nhắn này để sửa, ví dụ: ${hint}.`;
 }
 
 export function templateText(t: QuickTemplateDetail | RecurringRuleDetail): string {
-  const lines = [`${t.name}: ${money(t.type, t.amount)}`, accounts(t)];
+  const lines = [`• ${t.name}: ${money(t.type, t.amount)}`, accounts(t)];
   if ('dayOfMonth' in t) {
     lines.push(`Ngày ${t.dayOfMonth} hằng tháng. ${t.isActive ? 'Đang bật' : 'Tạm dừng'}.`);
     if (t.lastRunMonth) lines.push(`Lần cuối: ${formatDisplayMonth(t.lastRunMonth)}`);
@@ -102,7 +113,7 @@ export function budgetText(b: BudgetWithUsage, includeMonth = false): string {
     : !warnBudget(b) && b.percentUsed === 80 ? 'dưới 80' : b.percentUsed;
   const prefix = includeMonth ? `Ngân sách tháng ${formatDisplayMonth(b.month)}\n` : '';
   return [
-    `${prefix}${b.categoryName}: ${status} (${pct}%)`,
+    `${prefix}• ${b.categoryName}: ${status} (${pct}%)`,
     `Đã chi: ${formatVnd(b.spent)} / ${formatVnd(b.amount)}`,
     `${b.remaining < 0 ? 'Vượt' : 'Còn lại'}: ${formatVnd(Math.abs(b.remaining))}`,
   ].join('\n');
@@ -110,7 +121,7 @@ export function budgetText(b: BudgetWithUsage, includeMonth = false): string {
 
 export function debtText(d: DebtDetail): string {
   return [
-    `${d.direction === 'LENT' ? 'Cho vay' : 'Đi vay'}: ${d.person}`,
+    `• ${d.direction === 'LENT' ? 'Cho vay' : 'Đi vay'}: ${d.person}`,
     `Số tiền: ${formatVnd(d.amount)}`,
     `Ví: ${d.walletName}`,
     d.dueDate && `Hạn trả: ${formatDisplayDate(d.dueDate)}`,

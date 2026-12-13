@@ -13,12 +13,14 @@ const saved = {
   ...dinner, id: '966729a4-1234', createdAt: '', updatedAt: '', deletedAt: '', revision: 1,
 };
 
-it('groups consecutive dates and keeps the preview and saved entry in the same order', () => {
-  const entry = 'Ngày 12/12/2026\n\n• Ăn tối: -40.000 đ';
-  const detail = '\nMục: Ăn uống | Ví: Ngân hàng';
-  expect(preview([dinner])).toContain(entry + detail);
+it('groups consecutive dates on compact single lines without blank gaps', () => {
+  expect(preview([dinner])).toContain('Ngày 12/12/2026\n• -40.000 đ | Ăn tối (Ăn uống)\n• Ví: Ngân hàng');
   expect(transactionList([saved, { ...saved, id: '241ecb02', note: 'Ăn trưa', amount: 45000 }]))
-    .toBe(entry + ' | Mã: 966729a4' + detail + '\n\n• Ăn trưa: -45.000 đ | Mã: 241ecb02' + detail);
+    .toBe(
+      'Ngày 12/12/2026\n' +
+        '• 966729a4 | -40.000 đ | Ăn tối (Ăn uống)\n' +
+        '• 241ecb02 | -45.000 đ | Ăn trưa (Ăn uống)',
+    );
 });
 
 it('shows a category once without notes and names both transfer wallets', () => {
@@ -26,8 +28,8 @@ it('shows a category once without notes and names both transfer wallets', () => 
     { ...dinner, note: '', categoryName: 'Lương', type: 'INCOME' },
     { ...dinner, note: '', date: '2026-12-11', type: 'TRANSFER', toWalletName: 'Tiền mặt' },
   ], true);
-  expect(text).toContain('1. Lương: +40.000 đ\nVí: Ngân hàng\n\nNgày 11/12/2026');
-  expect(text).toContain('2. Chuyển ví: 40.000 đ\nTừ Ngân hàng sang Tiền mặt');
+  expect(text).toContain('1. +40.000 đ | Lương\n\nNgày 11/12/2026');
+  expect(text).toContain('2. 40.000 đ | Chuyển ví (Ngân hàng → Tiền mặt)');
   expect(text).not.toContain('Danh mục');
 });
 
@@ -88,17 +90,17 @@ it('keeps mixed batch totals separate and preserves the month in recurring codes
     { ...dinner, type: 'TRANSFER', amount: 200000, toWalletName: 'Tiền mặt' }]);
   expect(text).toContain('• Thu nhập: +100.000 đ\n• Chi tiêu: -40.000 đ\n• Chuyển ví: 200.000 đ');
   const id = 'rec-abcdef123456-2026-12';
-  expect(transactionList([{ ...saved, id }])).toContain('Mã: ' + id);
+  expect(transactionList([{ ...saved, id }])).toContain(`• ${id} | `);
 });
 
 function targets(text: string) {
   return codeEntities(text)?.map(e => text.slice(e.offset, e.offset + e.length)) ?? [];
 }
 
-it('marks amounts and IDs separately, including both sides of a budget', () => {
-  expect(targets(transactionList([saved]))).toEqual(['-40.000 đ', '966729a4']);
+it('marks amounts without "đ" and IDs separately, including both sides of a budget', () => {
+  expect(targets(transactionList([saved]))).toEqual(['966729a4', '-40.000']);
   expect(targets('Thu nhập: +10.000.000 đ\nĐã chi: 0 đ / 500.000 đ'))
-    .toEqual(['+10.000.000 đ', '0 đ', '500.000 đ']);
+    .toEqual(['+10.000.000', '0', '500.000']);
 });
 
 it('keeps command arguments together and bare commands runnable', () => {

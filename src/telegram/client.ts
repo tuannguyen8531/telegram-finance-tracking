@@ -46,13 +46,14 @@ export function codeEntities(text: string) {
   // A command with arguments is one copy target, including dates and amounts.
   // Leave standalone commands to Telegram's native command handling.
   const command = /(?:^|: |Dùng |Khôi phục bằng | hoặc |, )(\/[a-z_]+ (?!hoặc |để )[^,\n]+?)(?= hoặc \/|, \/|, hoặc \/| \(lấy từ lệnh |\.?$)/gm;
-  const amount = /(?<![\d.])[+-]?\d{1,3}(?:\.\d{3})* đ(?!\p{L})/gu;
+  const amount = /(?<![\d.])([+-]?\d{1,3}(?:\.\d{3})*) đ(?!\p{L})/gu;
   const id = /(?:^| \| )Mã(?: giao dịch)?: ([a-zA-Z0-9_-]+)$/gm;
-  for (const pattern of [command, amount, id]) {
+  const listId = /^(?:• |\d+\. )([a-f0-9]{8}|(?:rec|debt)-[a-zA-Z0-9_-]+)(?= \| )/gm;
+  for (const pattern of [command, amount, id, listId]) {
     for (const match of text.matchAll(pattern)) {
       const value = match[1] ?? match[0];
-      const offset = match.index + match[0].length - value.length;
-      if (entities.some(e => offset >= e.offset && offset < e.offset + e.length)) continue;
+      const offset = match.index + match[0].indexOf(value);
+      if (entities.some(e => offset < e.offset + e.length && offset + value.length > e.offset)) continue;
       entities.push({ type: 'code', offset, length: value.length });
     }
   }
