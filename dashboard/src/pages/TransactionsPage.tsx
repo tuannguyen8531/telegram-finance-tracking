@@ -46,6 +46,7 @@ interface TransactionsPageProps {
   hideAmounts: boolean;
   refreshKey: number;
   initialFilter: TransactionFilterPreset | null;
+  onConsumeInitialFilter?: () => void;
   onBackToOverview?: () => void;
   onSelectTransaction: (tx: TransactionItem) => void;
   onAuthError: (kind: 'expired' | 'forbidden' | 'unconfigured') => void;
@@ -66,6 +67,7 @@ export function TransactionsPage({
   hideAmounts,
   refreshKey,
   initialFilter,
+  onConsumeInitialFilter,
   onBackToOverview,
   onSelectTransaction,
   onAuthError,
@@ -95,7 +97,8 @@ export function TransactionsPage({
     setCategoryId(initialFilter.categoryId ?? '');
     setType(initialFilter.type ?? '');
     setCursor(0);
-  }, [initialFilter]);
+    onConsumeInitialFilter?.();
+  }, [initialFilter, onConsumeInitialFilter]);
 
   const loadPage = useCallback(
     async (targetCursor: number, signal?: AbortSignal) => {

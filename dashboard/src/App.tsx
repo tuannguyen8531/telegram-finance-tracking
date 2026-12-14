@@ -226,6 +226,7 @@ export function App() {
   const navigateTab = useCallback((nextTab: NavTab) => {
     if (nextTab !== 'transactions') {
       setDrilledFromOverview(false);
+      setTxFilterPreset(null);
     }
     setActiveTab(nextTab);
     if (typeof window !== 'undefined') {
@@ -247,6 +248,10 @@ export function App() {
   const handleRefresh = () => {
     setRefreshKey((k) => k + 1);
   };
+
+  const handleConsumeTxFilterPreset = useCallback(() => {
+    setTxFilterPreset(null);
+  }, []);
 
   const handleSelectDayFromOverview = (date: string) => {
     setTxFilterPreset({ fromDate: date, toDate: date, nonce: Date.now() });
@@ -536,6 +541,7 @@ export function App() {
                   hideAmounts={hideAmounts}
                   refreshKey={refreshKey}
                   initialFilter={txFilterPreset}
+                  onConsumeInitialFilter={handleConsumeTxFilterPreset}
                   onBackToOverview={
                     drilledFromOverview
                       ? () => {
