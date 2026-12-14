@@ -1,5 +1,5 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowLeftRight, ChevronLeft, ChevronRight, Search, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ArrowLeftRight, Calendar, ChevronLeft, ChevronRight, Minus, Plus, Search, X } from 'lucide-react';
 import { apiGet, type ApiResult } from '../api';
 import {
   formatDateVi,
@@ -55,6 +55,7 @@ export function TransactionsPage({
   onAuthError,
 }: TransactionsPageProps) {
   const [search, setSearch] = useState('');
+  const [filterMonth, setFilterMonth] = useState('');
   const [fromDate, setFromDate] = useState(initialDateRange?.fromDate ?? '');
   const [toDate, setToDate] = useState(initialDateRange?.toDate ?? '');
   const [walletId, setWalletId] = useState('');
@@ -68,6 +69,7 @@ export function TransactionsPage({
 
   useEffect(() => {
     if (!initialDateRange) return;
+    setFilterMonth('');
     setFromDate(initialDateRange.fromDate);
     setToDate(initialDateRange.toDate);
     setCursor(0);
@@ -120,7 +122,8 @@ export function TransactionsPage({
     return () => controller.abort();
   }, [loadPage, cursor, refreshKey]);
 
-  const applyDateRange = (nextFrom: string, nextTo: string) => {
+  const applyDateRange = (nextFrom: string, nextTo: string, nextMonth = '') => {
+    setFilterMonth(nextMonth);
     setFromDate(nextFrom);
     setToDate(nextTo);
     setCursor(0);
@@ -128,6 +131,7 @@ export function TransactionsPage({
 
   const resetFilters = () => {
     setSearch('');
+    setFilterMonth('');
     setFromDate('');
     setToDate('');
     setWalletId('');
@@ -170,202 +174,329 @@ export function TransactionsPage({
     return groups;
   }, [page]);
 
-  const hasFilters = Boolean(search || fromDate || toDate || walletId || categoryId || type);
-
-  const quickButtons: Array<{ id: string; label: string; onClick: () => void }> = [
-    { id: 'today', label: 'Hôm nay', onClick: () => applyDateRange(today, today) },
-    { id: 'yesterday', label: 'Hôm qua', onClick: () => applyDateRange(yesterday, yesterday) },
-    { id: '7d', label: '7 ngày qua', onClick: () => applyDateRange(sevenDaysStart, today) },
-    {
-      id: 'month',
-      label: 'Tháng này',
-      onClick: () => applyDateRange(monthBounds.fromDate, monthBounds.toDate),
-    },
-    { id: 'all', label: 'Tất cả', onClick: () => applyDateRange('', '') },
-  ];
+  const hasActiveFilters = Boolean(search.trim() || fromDate || toDate || walletId || categoryId || type);
+  const pageItemsCount = page?.items.length ?? 0;
 
   return (
-    <div className="space-y-4">
-      {/* Quick day/period presets + single-day stepper */}
+    <div className="space-y-5">
+      {/* Unified Filter Panel (matching finance-tracker .filters) */}
       <section
-        className="rounded-xl border p-4 space-y-3"
+        className="rounded-2xl border p-4 sm:p-5 space-y-4"
         style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
       >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Chọn nhanh khoảng ngày">
-            {quickButtons.map((btn) => {
-              const active = activePreset === btn.id;
-              return (
-                <button
-                  key={btn.id}
-                  type="button"
-                  onClick={btn.onClick}
-                  className="px-3 py-1.5 rounded-lg border text-xs font-medium cursor-pointer transition-colors"
-                  style={{
-                    borderColor: active ? 'var(--accent)' : 'var(--border-subtle)',
-                    backgroundColor: active ? 'var(--bg-page)' : 'transparent',
-                    color: active ? 'var(--accent)' : 'var(--text-secondary)',
-                  }}
-                >
-                  {btn.label}
-                </button>
-              );
-            })}
+        {/* Part 1: Quick Date Filter Box (.filter-quick-date) */}
+        <div
+          className="rounded-xl border p-3.5 sm:p-4 space-y-3"
+          style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-2 text-sm font-semibold">
+              <Calendar className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
+              Lọc nhanh theo ngày
+            </span>
+            <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+              Xem nhanh thu chi trong ngày
+            </span>
           </div>
 
-          {isSingleDay && (
-            <div
-              className="inline-flex items-center rounded-lg border"
-              style={{ borderColor: 'var(--border-subtle)' }}
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  const prev = shiftDateIso(fromDate, -1);
-                  applyDateRange(prev, prev);
-                }}
-                aria-label="Ngày trước"
-                className="min-w-8 min-h-8 flex items-center justify-center cursor-pointer"
-                style={{ color: 'var(--text-secondary)' }}
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <span className="px-2 text-xs font-medium tabular-nums">
-                {formatDateVi(fromDate)}
-              </span>
-              <button
-                type="button"
-                disabled={fromDate >= today}
-                onClick={() => {
-                  const next = shiftDateIso(fromDate, 1);
-                  applyDateRange(next, next);
-                }}
-                aria-label="Ngày sau"
-                className="min-w-8 min-h-8 flex items-center justify-center cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                style={{ color: 'var(--text-secondary)' }}
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
+          <div className="flex flex-wrap items-end gap-3">
+            {/* Preset pills */}
+            <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Phím tắt ngày">
+              {[
+                { id: 'today', label: 'Hôm nay', onClick: () => applyDateRange(today, today) },
+                { id: 'yesterday', label: 'Hôm qua', onClick: () => applyDateRange(yesterday, yesterday) },
+                { id: '7d', label: '7 ngày qua', onClick: () => applyDateRange(sevenDaysStart, today) },
+                {
+                  id: 'month',
+                  label: 'Tháng này',
+                  onClick: () => applyDateRange(monthBounds.fromDate, monthBounds.toDate, currentMonth),
+                },
+                { id: 'all', label: 'Tất cả', onClick: () => applyDateRange('', '') },
+              ].map((preset) => {
+                const active = activePreset === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={preset.onClick}
+                    className="min-h-9 px-4 py-1.5 rounded-full border text-xs font-semibold cursor-pointer"
+                    style={{
+                      backgroundColor: active ? 'var(--accent)' : 'var(--bg-card)',
+                      borderColor: active ? 'var(--accent)' : 'var(--border-subtle)',
+                      color: active ? '#ffffff' : 'var(--text-primary)',
+                    }}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
             </div>
-          )}
+
+            <div
+              className="hidden sm:block w-px h-7 self-center"
+              style={{ backgroundColor: 'var(--border-subtle)' }}
+              aria-hidden="true"
+            />
+
+            {/* Specific single day picker + prev/next day steppers */}
+            <div className="flex items-end gap-2">
+              <label className="flex flex-col gap-1">
+                <span className="text-[11px] font-medium" style={{ color: 'var(--text-secondary)' }}>
+                  Chọn ngày cụ thể
+                </span>
+                <input
+                  type="date"
+                  value={isSingleDay ? fromDate : ''}
+                  onChange={(e) => {
+                    const picked = e.target.value;
+                    if (picked) {
+                      applyDateRange(picked, picked);
+                    } else {
+                      applyDateRange('', '');
+                    }
+                  }}
+                  className="min-h-9 rounded-xl border px-3 py-1.5 text-sm tabular-nums"
+                  style={{
+                    backgroundColor: 'var(--bg-card)',
+                    borderColor: 'var(--border-subtle)',
+                    color: 'var(--text-primary)',
+                  }}
+                />
+              </label>
+
+              {isSingleDay && (
+                <div
+                  className="inline-flex items-center rounded-xl border"
+                  style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const prev = shiftDateIso(fromDate, -1);
+                      applyDateRange(prev, prev);
+                    }}
+                    aria-label="Lùi 1 ngày"
+                    title="Ngày trước"
+                    className="min-w-9 min-h-9 flex items-center justify-center cursor-pointer"
+                    style={{ color: 'var(--text-secondary)' }}
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = shiftDateIso(fromDate, 1);
+                      applyDateRange(next, next);
+                    }}
+                    aria-label="Tiến 1 ngày"
+                    title="Ngày sau"
+                    className="min-w-9 min-h-9 flex items-center justify-center cursor-pointer"
+                    style={{ color: 'var(--text-secondary)' }}
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-2.5">
-          <div className="relative xl:col-span-2">
-            <Search
-              className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-              style={{ color: 'var(--text-secondary)' }}
-            />
+        {/* Part 2: 6-Column Filter Grid (matching finance-tracker .filter-grid) */}
+        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
+          <label className="flex flex-col gap-1.5 text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+            <span>Tháng</span>
             <input
-              type="text"
-              value={search}
+              type="month"
+              value={filterMonth}
               onChange={(e) => {
-                setSearch(e.target.value);
+                const val = e.target.value;
+                if (/^\d{4}-\d{2}$/.test(val)) {
+                  const bounds = monthDateBounds(val);
+                  applyDateRange(bounds.fromDate, bounds.toDate, val);
+                } else {
+                  applyDateRange('', '', '');
+                }
+              }}
+              className="w-full min-h-10 rounded-xl border px-3 py-2 text-sm tabular-nums"
+              style={{
+                backgroundColor: 'var(--bg-elevated)',
+                borderColor: 'var(--border-subtle)',
+                color: 'var(--text-primary)',
+              }}
+            />
+          </label>
+
+          <label className="flex flex-col gap-1.5 text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+            <span>Từ ngày</span>
+            <input
+              type="date"
+              value={fromDate}
+              onChange={(e) => {
+                setFilterMonth('');
+                setFromDate(e.target.value);
                 setCursor(0);
               }}
-              placeholder="Tìm theo ghi chú..."
-              aria-label="Tìm theo ghi chú"
-              className="w-full pl-9 pr-3 py-2 rounded-lg border text-sm bg-transparent"
-              style={{ borderColor: 'var(--border-subtle)' }}
+              className="w-full min-h-10 rounded-xl border px-3 py-2 text-sm tabular-nums"
+              style={{
+                backgroundColor: 'var(--bg-elevated)',
+                borderColor: 'var(--border-subtle)',
+                color: 'var(--text-primary)',
+              }}
             />
-          </div>
+          </label>
 
-          <input
-            type="date"
-            value={fromDate}
-            onChange={(e) => {
-              setFromDate(e.target.value);
-              setCursor(0);
-            }}
-            aria-label="Từ ngày"
-            className="w-full px-3 py-2 rounded-lg border text-sm bg-transparent"
-            style={{ borderColor: 'var(--border-subtle)' }}
-          />
+          <label className="flex flex-col gap-1.5 text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+            <span>Đến ngày</span>
+            <input
+              type="date"
+              value={toDate}
+              onChange={(e) => {
+                setFilterMonth('');
+                setToDate(e.target.value);
+                setCursor(0);
+              }}
+              className="w-full min-h-10 rounded-xl border px-3 py-2 text-sm tabular-nums"
+              style={{
+                backgroundColor: 'var(--bg-elevated)',
+                borderColor: 'var(--border-subtle)',
+                color: 'var(--text-primary)',
+              }}
+            />
+          </label>
 
-          <input
-            type="date"
-            value={toDate}
-            onChange={(e) => {
-              setToDate(e.target.value);
-              setCursor(0);
-            }}
-            aria-label="Đến ngày"
-            className="w-full px-3 py-2 rounded-lg border text-sm bg-transparent"
-            style={{ borderColor: 'var(--border-subtle)' }}
-          />
+          <label className="flex flex-col gap-1.5 text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+            <span>Ví</span>
+            <select
+              value={walletId}
+              onChange={(e) => {
+                setWalletId(e.target.value);
+                setCursor(0);
+              }}
+              className="w-full min-h-10 rounded-xl border px-3 py-2 text-sm"
+              style={{
+                backgroundColor: 'var(--bg-elevated)',
+                borderColor: 'var(--border-subtle)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              <option value="">Tất cả ví</option>
+              {wallets.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.name}
+                  {w.isArchived ? ' (lưu trữ)' : ''}
+                </option>
+              ))}
+            </select>
+          </label>
 
-          <select
-            value={walletId}
-            onChange={(e) => {
-              setWalletId(e.target.value);
-              setCursor(0);
-            }}
-            aria-label="Lọc theo ví"
-            className="w-full px-3 py-2 rounded-lg border text-sm"
-            style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
-          >
-            <option value="">Tất cả ví</option>
-            {wallets.map((w) => (
-              <option key={w.id} value={w.id}>
-                {w.name}
-                {w.isArchived ? ' (lưu trữ)' : ''}
-              </option>
-            ))}
-          </select>
+          <label className="flex flex-col gap-1.5 text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+            <span>Danh mục</span>
+            <select
+              value={categoryId}
+              onChange={(e) => {
+                setCategoryId(e.target.value);
+                setCursor(0);
+              }}
+              className="w-full min-h-10 rounded-xl border px-3 py-2 text-sm"
+              style={{
+                backgroundColor: 'var(--bg-elevated)',
+                borderColor: 'var(--border-subtle)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              <option value="">Tất cả danh mục</option>
+              {categories.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} ({c.type === 'INCOME' ? 'Thu' : 'Chi'})
+                </option>
+              ))}
+            </select>
+          </label>
 
-          <select
-            value={type}
-            onChange={(e) => {
-              setType(e.target.value as '' | TransactionType);
-              setCursor(0);
-            }}
-            aria-label="Lọc theo loại giao dịch"
-            className="w-full px-3 py-2 rounded-lg border text-sm"
-            style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
-          >
-            <option value="">Mọi loại</option>
-            <option value="EXPENSE">Chi tiêu</option>
-            <option value="INCOME">Thu nhập</option>
-            <option value="TRANSFER">Chuyển ví</option>
-          </select>
+          <label className="flex flex-col gap-1.5 text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+            <span>Loại</span>
+            <select
+              value={type}
+              onChange={(e) => {
+                setType(e.target.value as '' | TransactionType);
+                setCursor(0);
+              }}
+              className="w-full min-h-10 rounded-xl border px-3 py-2 text-sm"
+              style={{
+                backgroundColor: 'var(--bg-elevated)',
+                borderColor: 'var(--border-subtle)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              <option value="">Tất cả loại</option>
+              <option value="EXPENSE">Chi tiêu</option>
+              <option value="INCOME">Thu nhập</option>
+              <option value="TRANSFER">Chuyển ví</option>
+            </select>
+          </label>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <select
-            value={categoryId}
-            onChange={(e) => {
-              setCategoryId(e.target.value);
-              setCursor(0);
-            }}
-            aria-label="Lọc theo danh mục"
-            className="px-3 py-1.5 rounded-lg border text-sm max-w-xs"
-            style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
-          >
-            <option value="">Tất cả danh mục</option>
-            {categories.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name} ({c.type === 'INCOME' ? 'Thu' : 'Chi'})
-              </option>
-            ))}
-          </select>
+        {/* Part 3: Search Row (matching finance-tracker .filter-search) */}
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="flex-1 min-w-[220px] flex flex-col gap-1.5 text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+            <span>Tìm trong ghi chú</span>
+            <div className="relative">
+              <Search
+                className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                style={{ color: 'var(--text-secondary)' }}
+              />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setCursor(0);
+                }}
+                placeholder="Ví dụ: cà phê, tiền nhà, lương..."
+                className="w-full min-h-10 rounded-xl border pl-9 pr-3 py-2 text-sm"
+                style={{
+                  backgroundColor: 'var(--bg-elevated)',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-primary)',
+                }}
+              />
+            </div>
+          </label>
 
-          {hasFilters && (
+          {hasActiveFilters && (
             <button
               type="button"
               onClick={resetFilters}
-              className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-lg border cursor-pointer"
-              style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
+              className="min-h-10 px-4 rounded-xl border inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer"
+              style={{
+                backgroundColor: 'var(--bg-elevated)',
+                borderColor: 'var(--border-subtle)',
+                color: 'var(--text-secondary)',
+              }}
             >
               <X className="w-3.5 h-3.5" />
-              Xóa bộ lọc
+              Bỏ lọc
             </button>
           )}
         </div>
       </section>
 
+      {/* Section Heading */}
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+        <h2 className="text-base font-semibold">Lịch sử giao dịch</h2>
+        <p className="text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+          {loading
+            ? 'Đang tải...'
+            : isSingleDay
+              ? `Ngày ${formatDateVi(fromDate)} · ${pageItemsCount} giao dịch trên trang này`
+              : `${pageItemsCount} giao dịch trên trang này`}
+        </p>
+      </div>
+
+      {/* Error */}
       {error && (
         <div
-          className="rounded-xl border p-4 text-sm"
+          className="rounded-2xl border p-4 text-sm"
           style={{
             backgroundColor: 'var(--bg-card)',
             borderColor: 'var(--border-subtle)',
@@ -376,159 +507,157 @@ export function TransactionsPage({
         </div>
       )}
 
-      {/* Day-grouped transaction table */}
-      <section
-        className="rounded-xl border overflow-hidden"
-        style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
-      >
-        {loading && !page ? (
-          <p className="p-6 text-sm text-center" style={{ color: 'var(--text-secondary)' }}>
-            Đang tải giao dịch...
+      {/* Transaction Cards Grouped by Day (matching finance-tracker .transaction-card) */}
+      {loading && !page ? (
+        <div className="space-y-2.5">
+          {[1, 2, 3, 4].map((n) => (
+            <div
+              key={n}
+              className="h-18 rounded-2xl border"
+              style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
+            />
+          ))}
+        </div>
+      ) : dayGroups.length === 0 ? (
+        <div
+          className="rounded-2xl border border-dashed py-12 px-6 text-center space-y-2"
+          style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
+        >
+          <h3 className="text-base font-semibold">Không tìm thấy giao dịch phù hợp</h3>
+          <p className="text-sm max-w-md mx-auto" style={{ color: 'var(--text-secondary)' }}>
+            Thử đổi khoảng ngày hoặc bỏ bớt điều kiện lọc để xem thêm giao dịch.
           </p>
-        ) : dayGroups.length === 0 ? (
-          <p className="p-8 text-sm text-center" style={{ color: 'var(--text-secondary)' }}>
-            {isSingleDay
-              ? `Không có giao dịch nào trong ngày ${formatDateVi(fromDate)}.`
-              : 'Không tìm thấy giao dịch phù hợp.'}
-          </p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr
-                  className="border-b text-xs uppercase tracking-wider"
-                  style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
-                >
-                  <th className="py-3 px-4 font-medium">Loại</th>
-                  <th className="py-3 px-4 font-medium">Nội dung</th>
-                  <th className="py-3 px-4 font-medium hidden md:table-cell">Danh mục / Ví</th>
-                  <th className="py-3 px-4 font-medium text-right">Số tiền</th>
-                </tr>
-              </thead>
-              <tbody>
-                {dayGroups.map((group) => (
-                  <Fragment key={group.date}>
-                    <tr
-                      className="border-y"
+        </div>
+      ) : (
+        <div className="space-y-5">
+          {dayGroups.map((group) => (
+            <div key={group.date} className="space-y-2.5">
+              {/* Day Group Header */}
+              <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+                <h3 className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }}>
+                  {formatDayHeadingVi(group.date)}
+                </h3>
+                <div className="flex items-center gap-3 text-xs font-semibold tabular-nums">
+                  {group.income > 0 && (
+                    <span style={{ color: 'var(--income)' }}>
+                      +{formatVnd(group.income, hideAmounts)}
+                    </span>
+                  )}
+                  {group.expense > 0 && (
+                    <span style={{ color: 'var(--expense)' }}>
+                      −{formatVnd(group.expense, hideAmounts)}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* Cards */}
+              <div className="space-y-2">
+                {group.items.map((tx) => {
+                  const amountColor =
+                    tx.type === 'INCOME'
+                      ? 'var(--income)'
+                      : tx.type === 'EXPENSE'
+                        ? 'var(--expense)'
+                        : 'var(--transfer)';
+
+                  return (
+                    <button
+                      key={tx.id}
+                      type="button"
+                      onClick={() => onSelectTransaction(tx)}
+                      className="w-full rounded-2xl border px-4 py-3.5 flex items-center gap-3.5 text-left cursor-pointer"
                       style={{
-                        backgroundColor: 'var(--bg-page)',
+                        backgroundColor: 'var(--bg-card)',
                         borderColor: 'var(--border-subtle)',
                       }}
                     >
-                      <td colSpan={4} className="py-2 px-4">
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                          <span className="font-semibold">
-                            {formatDayHeadingVi(group.date, today)}
-                          </span>
-                          <div className="flex items-center gap-3 tabular-nums">
-                            {group.income > 0 && (
-                              <span style={{ color: 'var(--income)' }}>
-                                Thu +{formatVnd(group.income, hideAmounts)}
-                              </span>
-                            )}
-                            {group.expense > 0 && (
-                              <span style={{ color: 'var(--expense)' }}>
-                                Chi −{formatVnd(group.expense, hideAmounts)}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </td>
-                    </tr>
+                      {/* Left 42x42 type-mark */}
+                      <div
+                        className="w-10 h-10 rounded-xl border flex items-center justify-center shrink-0"
+                        style={{
+                          backgroundColor: 'var(--bg-elevated)',
+                          borderColor: 'var(--border-subtle)',
+                          color: amountColor,
+                        }}
+                        aria-hidden="true"
+                      >
+                        {tx.type === 'INCOME' ? (
+                          <Plus className="w-4.5 h-4.5" />
+                        ) : tx.type === 'EXPENSE' ? (
+                          <Minus className="w-4.5 h-4.5" />
+                        ) : (
+                          <ArrowLeftRight className="w-4 h-4" />
+                        )}
+                      </div>
 
-                    {group.items.map((tx) => {
-                      const amountColor =
-                        tx.type === 'INCOME'
-                          ? 'var(--income)'
-                          : tx.type === 'EXPENSE'
-                            ? 'var(--expense)'
-                            : 'var(--transfer)';
+                      {/* Middle: Title + Metadata */}
+                      <div className="min-w-0 flex-1">
+                        <p className="font-semibold text-sm truncate">
+                          {tx.note || (tx.type === 'TRANSFER' ? 'Chuyển ví' : tx.categoryName)}
+                        </p>
+                        <p className="text-xs mt-0.5 truncate" style={{ color: 'var(--text-secondary)' }}>
+                          {formatDateVi(tx.date)} · {TX_TYPE_LABELS[tx.type]} ·{' '}
+                          {tx.type === 'TRANSFER'
+                            ? `${tx.walletName} → ${tx.toWalletName}`
+                            : `${tx.categoryName} · ${tx.walletName}`}
+                        </p>
+                      </div>
 
-                      return (
-                        <tr
-                          key={tx.id}
-                          onClick={() => onSelectTransaction(tx)}
-                          className="border-b cursor-pointer hover:opacity-85 transition-opacity"
-                          style={{ borderColor: 'var(--border-subtle)' }}
-                        >
-                          <td className="py-3 px-4 text-xs whitespace-nowrap">
-                            <span
-                              className="inline-flex items-center gap-1 font-medium"
-                              style={{ color: amountColor }}
-                            >
-                              {tx.type === 'TRANSFER' && <ArrowLeftRight className="w-3.5 h-3.5" />}
-                              {TX_TYPE_LABELS[tx.type]}
-                            </span>
-                          </td>
-                          <td className="py-3 px-4 max-w-xs">
-                            <p className="font-medium truncate">
-                              {tx.note || (tx.type === 'TRANSFER' ? 'Chuyển ví' : tx.categoryName)}
-                            </p>
-                            <p
-                              className="text-xs md:hidden truncate mt-0.5"
-                              style={{ color: 'var(--text-secondary)' }}
-                            >
-                              {tx.type === 'TRANSFER'
-                                ? `${tx.walletName} → ${tx.toWalletName}`
-                                : `${tx.categoryName} · ${tx.walletName}`}
-                            </p>
-                          </td>
-                          <td
-                            className="py-3 px-4 text-xs hidden md:table-cell whitespace-nowrap"
-                            style={{ color: 'var(--text-secondary)' }}
-                          >
-                            {tx.type === 'TRANSFER'
-                              ? `${tx.walletName} → ${tx.toWalletName}`
-                              : `${tx.categoryName} · ${tx.walletName}`}
-                          </td>
-                          <td
-                            className="py-3 px-4 text-sm font-medium tabular-nums text-right whitespace-nowrap"
-                            style={{ color: amountColor }}
-                          >
-                            {formatSignedAmount(tx.type, tx.amount, hideAmounts)}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </Fragment>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+                      {/* Right: Amount */}
+                      <span
+                        className="text-sm sm:text-base font-bold tabular-nums shrink-0 text-right"
+                        style={{ color: amountColor }}
+                      >
+                        {formatSignedAmount(tx.type, tx.amount, hideAmounts)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
 
-        {/* Pagination footer */}
-        {page && (page.prevCursor !== null || page.nextCursor !== null) && (
-          <div
-            className="px-4 py-3 border-t flex items-center justify-between gap-2"
-            style={{ borderColor: 'var(--border-subtle)' }}
+      {/* Pagination */}
+      {page && (page.prevCursor !== null || page.nextCursor !== null) && (
+        <div className="flex items-center justify-between gap-3 pt-2">
+          <button
+            type="button"
+            disabled={page.prevCursor === null || loading}
+            onClick={() => {
+              if (page.prevCursor !== null) setCursor(page.prevCursor);
+            }}
+            className="min-h-10 px-4 rounded-xl border text-xs font-semibold disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+            style={{
+              backgroundColor: 'var(--bg-card)',
+              borderColor: 'var(--border-subtle)',
+            }}
           >
-            <button
-              type="button"
-              disabled={page.prevCursor === null || loading}
-              onClick={() => page.prevCursor !== null && setCursor(page.prevCursor)}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border text-xs font-medium disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
-              style={{ borderColor: 'var(--border-subtle)' }}
-            >
-              <ChevronLeft className="w-4 h-4" />
-              Trang trước
-            </button>
-            <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-              Hiển thị {page.items.length} dòng
-            </span>
-            <button
-              type="button"
-              disabled={page.nextCursor === null || loading}
-              onClick={() => page.nextCursor !== null && setCursor(page.nextCursor)}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border text-xs font-medium disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
-              style={{ borderColor: 'var(--border-subtle)' }}
-            >
-              Trang sau
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
-        )}
-      </section>
+            ← Trang trước
+          </button>
+
+          <span className="text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+            Hiển thị {page.items.length} / tối đa {page.limit} dòng
+          </span>
+
+          <button
+            type="button"
+            disabled={page.nextCursor === null || loading}
+            onClick={() => {
+              if (page.nextCursor !== null) setCursor(page.nextCursor);
+            }}
+            className="min-h-10 px-4 rounded-xl border text-xs font-semibold disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+            style={{
+              backgroundColor: 'var(--bg-card)',
+              borderColor: 'var(--border-subtle)',
+            }}
+          >
+            Trang sau →
+          </button>
+        </div>
+      )}
     </div>
   );
 }

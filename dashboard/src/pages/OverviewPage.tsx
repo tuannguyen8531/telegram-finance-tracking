@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { ArrowLeftRight, Calendar, ChevronLeft, ChevronRight, Star } from 'lucide-react';
+import { ArrowLeftRight, Calendar, ChevronLeft, ChevronRight, Minus, Plus, Star } from 'lucide-react';
 import { BudgetCardList } from '../components/BudgetCardList';
 import {
   formatComparison,
@@ -402,24 +402,33 @@ export function OverviewPage({
                         key={tx.id}
                         type="button"
                         onClick={() => onSelectTransaction(tx)}
-                        className="w-full rounded-xl border px-3.5 py-3 flex items-center justify-between gap-3 text-left cursor-pointer"
+                        className="w-full rounded-xl border px-3.5 py-3 flex items-center gap-3 text-left cursor-pointer"
                         style={{
                           backgroundColor: 'var(--bg-elevated)',
                           borderColor: 'var(--border-subtle)',
                         }}
                       >
+                        <div
+                          className="w-9 h-9 rounded-lg border flex items-center justify-center shrink-0"
+                          style={{
+                            backgroundColor: 'var(--bg-card)',
+                            borderColor: 'var(--border-subtle)',
+                            color: amountColor,
+                          }}
+                          aria-hidden="true"
+                        >
+                          {tx.type === 'INCOME' ? (
+                            <Plus className="w-4 h-4" />
+                          ) : tx.type === 'EXPENSE' ? (
+                            <Minus className="w-4 h-4" />
+                          ) : (
+                            <ArrowLeftRight className="w-3.5 h-3.5" />
+                          )}
+                        </div>
                         <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5">
-                            {tx.type === 'TRANSFER' && (
-                              <ArrowLeftRight
-                                className="w-3.5 h-3.5 shrink-0"
-                                style={{ color: 'var(--transfer)' }}
-                              />
-                            )}
-                            <p className="font-semibold text-sm truncate">
-                              {tx.note || (tx.type === 'TRANSFER' ? 'Chuyển ví' : tx.categoryName)}
-                            </p>
-                          </div>
+                          <p className="font-semibold text-sm truncate">
+                            {tx.note || (tx.type === 'TRANSFER' ? 'Chuyển ví' : tx.categoryName)}
+                          </p>
                           <p className="text-xs mt-0.5 truncate" style={{ color: 'var(--text-secondary)' }}>
                             {formatDateVi(tx.date)} · {TX_TYPE_LABELS[tx.type]} ·{' '}
                             {tx.type === 'TRANSFER'

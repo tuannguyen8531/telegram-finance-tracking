@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { Tag } from 'lucide-react';
 import { formatDateVi, formatVnd, WALLET_TYPE_LABELS } from '../format';
 import type { CategoriesData, WalletsData } from '../types';
 
@@ -12,124 +14,176 @@ export function WalletsCategoriesPage({
   categories,
   hideAmounts,
 }: WalletsCategoriesPageProps) {
-  const activeWallets = (wallets?.items ?? []).filter((w) => !w.isArchived);
-  const archivedWallets = (wallets?.items ?? []).filter((w) => w.isArchived);
+  const [showArchivedWallets, setShowArchivedWallets] = useState(false);
+
+  const allWallets = wallets?.items ?? [];
+  const archivedCount = allWallets.filter((w) => w.isArchived).length;
+  const visibleWallets = allWallets.filter((w) => !w.isArchived || showArchivedWallets);
+
   const incomeCategories = (categories?.items ?? []).filter((c) => c.type === 'INCOME');
   const expenseCategories = (categories?.items ?? []).filter((c) => c.type === 'EXPENSE');
 
   return (
-    <div className="space-y-4">
-      {/* Wallets section */}
-      <section
-        className="rounded-xl border p-4 md:p-5 space-y-4"
-        style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
-      >
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
+    <div className="space-y-8">
+      {/* Wallets Card Grid (matching finance-tracker #wallets-view) */}
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="text-base font-semibold">Số dư các ví</h3>
-            <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-              Tính theo số dư ban đầu cộng toàn bộ thu, chi và chuyển ví
+            <h2 className="text-base font-semibold">Các ví của bạn</h2>
+            <p className="text-xs mt-0.5 tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+              Tổng tài sản hiện tại:{' '}
+              <strong style={{ color: 'var(--text-primary)' }}>
+                {formatVnd(wallets?.totalAssets ?? 0, hideAmounts)}
+              </strong>
             </p>
           </div>
-          <div className="text-right">
-            <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-              Tổng tài sản hiện tại
-            </p>
-            <p className="text-xl font-semibold tabular-nums">
-              {formatVnd(wallets?.totalAssets ?? 0, hideAmounts)}
-            </p>
-          </div>
+
+          {archivedCount > 0 && (
+            <label
+              className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              <input
+                type="checkbox"
+                checked={showArchivedWallets}
+                onChange={(e) => setShowArchivedWallets(e.target.checked)}
+                className="w-4 h-4 accent-[var(--accent)] cursor-pointer"
+              />
+              <span>Hiện ví đã lưu trữ ({archivedCount})</span>
+            </label>
+          )}
         </div>
 
-        {activeWallets.length === 0 ? (
-          <p className="text-sm py-4" style={{ color: 'var(--text-secondary)' }}>
+        {visibleWallets.length === 0 ? (
+          <div
+            className="rounded-2xl border border-dashed py-10 px-6 text-center text-sm"
+            style={{
+              backgroundColor: 'var(--bg-card)',
+              borderColor: 'var(--border-subtle)',
+              color: 'var(--text-secondary)',
+            }}
+          >
             Chưa có ví nào đang hoạt động.
-          </p>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-            {activeWallets.map((w) => (
-              <div
-                key={w.id}
-                className="rounded-lg border p-4 space-y-2"
-                style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-page)' }}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold truncate">{w.name}</span>
-                  <span
-                    className="text-xs px-2 py-0.5 rounded border shrink-0"
-                    style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
-                  >
-                    {WALLET_TYPE_LABELS[w.type]}
-                    {wallets?.defaultWalletId === w.id ? ' · Mặc định' : ''}
-                  </span>
-                </div>
-                <p
-                  className="text-xl font-semibold tabular-nums"
-                  style={{ color: w.balance < 0 ? 'var(--expense)' : 'var(--text-primary)' }}
-                >
-                  {formatVnd(w.balance, hideAmounts)}
-                </p>
-                <p className="text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>
-                  Mở ngày {formatDateVi(w.openedOn)} · Ban đầu {formatVnd(w.openingBalance, hideAmounts)}
-                </p>
-              </div>
-            ))}
           </div>
-        )}
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+            {visibleWallets.map((w) => {
+              const isDefault = wallets?.defaultWalletId === w.id;
+              return (
+                <article
+                  key={w.id}
+                  className="rounded-2xl border p-5 flex flex-col justify-between gap-4"
+                  style={{
+                    backgroundColor: 'var(--bg-card)',
+                    borderColor: 'var(--border-subtle)',
+                  }}
+                >
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="font-semibold text-base truncate">{w.name}</h3>
+                      <span
+                        className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full border shrink-0"
+                        style={{
+                          backgroundColor: isDefault ? 'var(--accent-subtle)' : 'var(--bg-elevated)',
+                          borderColor: isDefault ? 'var(--accent-border)' : 'var(--border-subtle)',
+                          color: isDefault ? 'var(--accent)' : 'var(--text-secondary)',
+                        }}
+                      >
+                        {w.isArchived ? 'Đã lưu trữ' : isDefault ? 'Mặc định' : 'Đang dùng'}
+                      </span>
+                    </div>
+                    <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                      {WALLET_TYPE_LABELS[w.type] ?? w.type}
+                    </p>
+                  </div>
 
-        {archivedWallets.length > 0 && (
-          <div className="pt-3 border-t space-y-2" style={{ borderColor: 'var(--border-subtle)' }}>
-            <h4 className="text-xs font-medium uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }}>
-              Ví đã lưu trữ
-            </h4>
-            <div className="divide-y text-sm" style={{ borderColor: 'var(--border-subtle)' }}>
-              {archivedWallets.map((w) => (
-                <div key={w.id} className="py-2 flex items-center justify-between gap-2">
-                  <span style={{ color: 'var(--text-secondary)' }}>
-                    {w.name} ({WALLET_TYPE_LABELS[w.type]})
-                  </span>
-                  <span className="tabular-nums font-medium">{formatVnd(w.balance, hideAmounts)}</span>
-                </div>
-              ))}
-            </div>
+                  <p
+                    className="text-2xl font-bold tracking-tight tabular-nums break-all"
+                    style={{ color: w.balance < 0 ? 'var(--expense)' : 'var(--text-primary)' }}
+                  >
+                    {formatVnd(w.balance, hideAmounts)}
+                  </p>
+
+                  <p className="text-xs tabular-nums pt-3 border-t" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}>
+                    Mở ngày {formatDateVi(w.openedOn)} · Ban đầu {formatVnd(w.openingBalance, hideAmounts)}
+                  </p>
+                </article>
+              );
+            })}
           </div>
         )}
       </section>
 
-      {/* Categories section */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <section
-          className="rounded-xl border p-4 md:p-5"
-          style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
-        >
-          <h3 className="text-base font-semibold mb-3" style={{ color: 'var(--expense)' }}>
-            Danh mục chi tiêu ({expenseCategories.length})
+      {/* Categories Card Grids (matching finance-tracker #categories-view) */}
+      <section className="space-y-6">
+        <div className="space-y-3">
+          <h3
+            className="text-xs font-bold uppercase tracking-wider"
+            style={{ color: 'var(--expense)' }}
+          >
+            Chi tiêu ({expenseCategories.length})
           </h3>
-          <ul className="divide-y text-sm" style={{ borderColor: 'var(--border-subtle)' }}>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
             {expenseCategories.map((c) => (
-              <li key={c.id} className="py-2 flex items-center justify-between">
-                <span>{c.name}</span>
-              </li>
+              <article
+                key={c.id}
+                className="rounded-2xl border p-4 flex items-center gap-3"
+                style={{
+                  backgroundColor: 'var(--bg-card)',
+                  borderColor: 'var(--border-subtle)',
+                }}
+              >
+                <div
+                  className="w-9 h-9 rounded-xl border flex items-center justify-center shrink-0"
+                  style={{
+                    backgroundColor: 'var(--bg-elevated)',
+                    borderColor: c.color && /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : 'var(--border-subtle)',
+                    color: 'var(--expense)',
+                  }}
+                  aria-hidden="true"
+                >
+                  <Tag className="w-4 h-4" />
+                </div>
+                <span className="font-semibold text-sm truncate">{c.name}</span>
+              </article>
             ))}
-          </ul>
-        </section>
+          </div>
+        </div>
 
-        <section
-          className="rounded-xl border p-4 md:p-5"
-          style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
-        >
-          <h3 className="text-base font-semibold mb-3" style={{ color: 'var(--income)' }}>
-            Danh mục thu nhập ({incomeCategories.length})
+        <div className="space-y-3">
+          <h3
+            className="text-xs font-bold uppercase tracking-wider"
+            style={{ color: 'var(--income)' }}
+          >
+            Thu nhập ({incomeCategories.length})
           </h3>
-          <ul className="divide-y text-sm" style={{ borderColor: 'var(--border-subtle)' }}>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
             {incomeCategories.map((c) => (
-              <li key={c.id} className="py-2 flex items-center justify-between">
-                <span>{c.name}</span>
-              </li>
+              <article
+                key={c.id}
+                className="rounded-2xl border p-4 flex items-center gap-3"
+                style={{
+                  backgroundColor: 'var(--bg-card)',
+                  borderColor: 'var(--border-subtle)',
+                }}
+              >
+                <div
+                  className="w-9 h-9 rounded-xl border flex items-center justify-center shrink-0"
+                  style={{
+                    backgroundColor: 'var(--bg-elevated)',
+                    borderColor: c.color && /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : 'var(--border-subtle)',
+                    color: 'var(--income)',
+                  }}
+                  aria-hidden="true"
+                >
+                  <Tag className="w-4 h-4" />
+                </div>
+                <span className="font-semibold text-sm truncate">{c.name}</span>
+              </article>
             ))}
-          </ul>
-        </section>
-      </div>
+          </div>
+        </div>
+      </section>
     </div>
   );
 }

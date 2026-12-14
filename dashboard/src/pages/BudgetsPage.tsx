@@ -1,10 +1,10 @@
 import { Calendar, ChevronLeft, ChevronRight } from 'lucide-react';
-import { BudgetCardList } from '../components/BudgetCardList';
-import { formatMonthLabel, shiftMonth } from '../format';
+import { budgetMeta, formatMonthLabel, formatVnd, shiftMonth } from '../format';
 import type { BudgetsData } from '../types';
 
 interface BudgetsPageProps {
   data: BudgetsData | null;
+  totalExpense: number;
   month: string;
   currentMonth: string;
   onChangeMonth: (month: string) => void;
@@ -13,27 +13,41 @@ interface BudgetsPageProps {
 
 export function BudgetsPage({
   data,
+  totalExpense,
   month,
   currentMonth,
   onChangeMonth,
   hideAmounts,
 }: BudgetsPageProps) {
   const items = data?.items ?? [];
-  const warningCount = items.filter((b) => b.uiStatus === 'warning' || b.uiStatus === 'reached').length;
-  const exceededCount = items.filter((b) => b.uiStatus === 'exceeded').length;
   const monthLabel = formatMonthLabel(month);
 
   return (
     <div className="space-y-5">
-      {/* Month selector bar */}
+      {/* Toolbar: Month picker + monthly expense summary */}
       <div
-        className="rounded-2xl border px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-3"
+        className="rounded-2xl border px-4 sm:px-5 py-3.5 flex flex-wrap items-center justify-between gap-3"
         style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
       >
         <div className="flex items-center gap-2.5 flex-wrap">
-          <span className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }}>
-            Tháng ngân sách
-          </span>
+          <label className="flex items-center gap-2.5 text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }}>
+            <span>Tháng ngân sách</span>
+            <input
+              type="month"
+              value={month}
+              onChange={(e) => {
+                if (/^\d{4}-\d{2}$/.test(e.target.value)) {
+                  onChangeMonth(e.target.value);
+                }
+              }}
+              className="rounded-xl border px-3 py-1.5 text-sm font-medium normal-case tracking-normal tabular-nums"
+              style={{
+                backgroundColor: 'var(--bg-elevated)',
+                borderColor: 'var(--border-subtle)',
+                color: 'var(--text-primary)',
+              }}
+            />
+          </label>
           <div
             className="inline-flex items-center rounded-xl border"
             style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
@@ -49,14 +63,6 @@ export function BudgetsPage({
             </button>
             <button
               type="button"
-              onClick={() => onChangeMonth(currentMonth)}
-              title="Về tháng hiện tại"
-              className="px-2.5 text-xs font-semibold tabular-nums cursor-pointer"
-            >
-              Tháng {monthLabel}
-            </button>
-            <button
-              type="button"
               onClick={() => onChangeMonth(shiftMonth(month, 1))}
               aria-label="Tháng sau"
               className="min-w-9 min-h-9 flex items-center justify-center cursor-pointer"
@@ -69,7 +75,7 @@ export function BudgetsPage({
             <button
               type="button"
               onClick={() => onChangeMonth(currentMonth)}
-              className="text-xs font-semibold px-2.5 py-1.5 rounded-lg border cursor-pointer"
+              className="text-xs font-semibold px-3 py-2 rounded-xl border cursor-pointer"
               style={{
                 backgroundColor: 'var(--accent-subtle)',
                 borderColor: 'var(--accent-border)',
@@ -81,70 +87,95 @@ export function BudgetsPage({
           )}
         </div>
 
-        <div className="flex items-center gap-2 text-xs" style={{ color: 'var(--text-secondary)' }}>
+        <div className="flex items-center gap-2 text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>
           <Calendar className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
-          <span>Ngân sách kỳ tháng {monthLabel}</span>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div
-          className="rounded-2xl border p-5"
-          style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
-        >
-          <p className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }}>
-            Tổng số ngân sách
-          </p>
-          <p className="text-2xl font-bold tabular-nums mt-1.5">{items.length}</p>
-        </div>
-
-        <div
-          className="rounded-2xl border p-5"
-          style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
-        >
-          <p className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }}>
-            Sắp đạt / Đã đạt hạn mức
-          </p>
-          <p className="text-2xl font-bold tabular-nums mt-1.5" style={{ color: 'var(--warning)' }}>
-            {warningCount}
-          </p>
-        </div>
-
-        <div
-          className="rounded-2xl border p-5"
-          style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
-        >
-          <p className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }}>
-            Vượt hạn mức
-          </p>
-          <p className="text-2xl font-bold tabular-nums mt-1.5" style={{ color: 'var(--expense)' }}>
-            {exceededCount}
-          </p>
-        </div>
-      </div>
-
-      <section
-        className="rounded-2xl border p-5 sm:p-6"
-        style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
-      >
-        <div className="mb-4">
-          <span
-            className="text-[11px] font-bold uppercase tracking-wider"
-            style={{ color: 'var(--accent)' }}
-          >
-            Ngân sách
+          <span>
+            {monthLabel} · Đã chi <strong style={{ color: 'var(--text-primary)' }}>{formatVnd(totalExpense, hideAmounts)}</strong> · Không tính thu nhập/chuyển tiền
           </span>
-          <h3 className="text-base font-semibold mt-0.5">Tiến độ ngân sách tháng {monthLabel}</h3>
-          <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-            Ngưỡng màu: dưới 80% (xanh), 80% đến 100% (cam), trên 100% (đỏ). Thanh dừng tại 100%, nhãn hiển thị tỷ lệ thực.
+        </div>
+      </div>
+
+      {/* Budget Card Grid (matching finance-tracker .card-grid + .budget-card) */}
+      {items.length === 0 ? (
+        <div
+          className="rounded-2xl border border-dashed py-12 px-6 text-center space-y-2"
+          style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
+        >
+          <h3 className="text-base font-semibold">Chưa có ngân sách cho tháng {monthLabel}</h3>
+          <p className="text-sm max-w-md mx-auto" style={{ color: 'var(--text-secondary)' }}>
+            Dùng lệnh <code className="font-mono">/budget set</code> trên Telegram để đặt hạn mức chi tiêu tổng hoặc theo danh mục.
           </p>
         </div>
-        <BudgetCardList
-          budgets={items}
-          hideAmounts={hideAmounts}
-          emptyText={`Chưa có ngân sách nào cho tháng ${monthLabel}. Dùng lệnh /budget set trên Telegram để thiết lập.`}
-        />
-      </section>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+          {items.map((budget) => {
+            const meta = budgetMeta(budget, hideAmounts);
+            const isReachedOrExceeded =
+              budget.uiStatus === 'reached' || budget.uiStatus === 'exceeded';
+
+            return (
+              <article
+                key={budget.id}
+                className="rounded-2xl border border-t-4 p-5 flex flex-col justify-between gap-4"
+                style={{
+                  backgroundColor: 'var(--bg-card)',
+                  borderColor: 'var(--border-subtle)',
+                  borderTopColor: meta.colorVar,
+                }}
+              >
+                <div className="space-y-1.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <h2 className="text-base font-semibold leading-snug">{budget.categoryName}</h2>
+                    <span
+                      className={`text-xs px-2.5 py-0.5 rounded-full border shrink-0 tabular-nums ${isReachedOrExceeded ? 'font-bold' : 'font-semibold'}`}
+                      style={{
+                        backgroundColor: 'var(--bg-elevated)',
+                        borderColor: 'var(--border-subtle)',
+                        color: meta.colorVar,
+                      }}
+                    >
+                      {meta.percentText}
+                    </span>
+                  </div>
+                  <p className="text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+                    Đã chi {formatVnd(budget.spent, hideAmounts)} / {formatVnd(budget.amount, hideAmounts)}
+                  </p>
+                </div>
+
+                <div className="space-y-2.5">
+                  <div
+                    className="h-2.5 w-full rounded-full overflow-hidden"
+                    style={{ backgroundColor: 'var(--bg-elevated)' }}
+                    role="progressbar"
+                    aria-label={`Ngân sách ${budget.categoryName}: ${meta.percentText}`}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={Math.round(meta.barWidth)}
+                  >
+                    <div
+                      className="h-full rounded-full"
+                      style={{
+                        width: `${meta.barWidth}%`,
+                        backgroundColor: meta.colorVar,
+                      }}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span style={{ color: 'var(--text-secondary)' }}>{meta.label}</span>
+                    <span
+                      className={`tabular-nums ${isReachedOrExceeded ? 'font-bold' : 'font-semibold'}`}
+                      style={{ color: meta.colorVar }}
+                    >
+                      {meta.detail}
+                    </span>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

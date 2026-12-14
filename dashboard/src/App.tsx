@@ -244,7 +244,7 @@ export function App() {
 
   return (
     <div className="min-h-screen">
-      <div className="max-w-[1440px] mx-auto px-3 sm:px-5 pt-3 pb-24 md:pb-14">
+      <div className="w-full px-3 sm:px-5 lg:px-8 pt-3 pb-24 md:pb-14">
         {/* Tier 1 & 2: Sticky Studio Header Shell (Topbar + Centered Subnav Pill) */}
         <header className="sticky top-0 z-30 pt-1 pb-2 mb-5 space-y-2.5" style={{ backgroundColor: 'var(--bg-page)' }}>
           {/* Tier 1: Command Topbar */}
@@ -533,6 +533,7 @@ export function App() {
                         }
                       : null
                   }
+                  totalExpense={overview?.summary.totalExpense ?? 0}
                   month={month}
                   currentMonth={currentLedgerMonth}
                   onChangeMonth={setMonth}
