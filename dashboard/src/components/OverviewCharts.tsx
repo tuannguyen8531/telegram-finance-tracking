@@ -67,10 +67,10 @@ export default function OverviewCharts({
   const topCategories = expenseByCategory.slice(0, 8);
 
   return (
-    <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
       {/* 7 cols: Toggleable 7-day daily bar chart / 6-month line chart */}
       <section
-        className="xl:col-span-7 rounded-xl border p-4 md:p-5 flex flex-col"
+        className="lg:col-span-7 rounded-2xl border p-5 sm:p-6 flex flex-col"
         style={{
           backgroundColor: 'var(--bg-card)',
           borderColor: 'var(--border-subtle)',
@@ -78,8 +78,14 @@ export default function OverviewCharts({
       >
         <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
           <div>
-            <h3 className="text-base font-semibold">
-              {mode === '7d' ? 'Thu chi 7 ngày gần nhất' : 'Xu hướng thu chi 6 tháng'}
+            <span
+              className="text-[11px] font-bold uppercase tracking-wider"
+              style={{ color: 'var(--accent)' }}
+            >
+              Xu hướng
+            </span>
+            <h3 className="text-base font-semibold mt-0.5">
+              {mode === '7d' ? 'Chi tiêu 7 ngày gần nhất' : 'Xu hướng thu chi 6 tháng'}
             </h3>
             <p className="text-xs mt-0.5 tabular-nums" style={{ color: 'var(--text-secondary)' }}>
               {mode === '7d'
@@ -283,14 +289,20 @@ export default function OverviewCharts({
 
       {/* 5 cols: Expense by category horizontal bar + text breakdown */}
       <section
-        className="xl:col-span-5 rounded-xl border p-4 md:p-5 flex flex-col"
+        className="lg:col-span-5 rounded-2xl border p-5 sm:p-6 flex flex-col"
         style={{
           backgroundColor: 'var(--bg-card)',
           borderColor: 'var(--border-subtle)',
         }}
       >
         <div className="mb-4">
-          <h3 className="text-base font-semibold">Chi tiêu theo danh mục</h3>
+          <span
+            className="text-[11px] font-bold uppercase tracking-wider"
+            style={{ color: 'var(--accent)' }}
+          >
+            Phân bổ
+          </span>
+          <h3 className="text-base font-semibold mt-0.5">Phân bổ chi tiêu</h3>
           <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
             Tháng {formatMonthLabel(month)} (xếp giảm dần)
           </p>

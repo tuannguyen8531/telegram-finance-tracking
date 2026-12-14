@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   ArrowLeftRight,
-  ChevronLeft,
-  ChevronRight,
   Eye,
   EyeOff,
+  Landmark,
   LayoutDashboard,
   Moon,
   PiggyBank,
@@ -17,9 +16,8 @@ import { TransactionDrawer } from './components/TransactionDrawer';
 import {
   defaultCurrentMonth,
   defaultTodayIso,
-  formatMonthLabel,
+  formatDateVi,
   formatTimestampVi,
-  shiftMonth,
 } from './format';
 import { BudgetsPage } from './pages/BudgetsPage';
 import { OverviewPage } from './pages/OverviewPage';
@@ -35,11 +33,41 @@ import type {
 type NavTab = 'overview' | 'transactions' | 'wallets' | 'budgets';
 type AuthErrorKind = 'expired' | 'forbidden' | 'unconfigured' | null;
 
-const NAV_ITEMS: Array<{ id: NavTab; path: string; label: string; icon: typeof LayoutDashboard }> = [
-  { id: 'overview', path: '/', label: 'Tổng quan', icon: LayoutDashboard },
-  { id: 'transactions', path: '/transactions', label: 'Giao dịch', icon: ArrowLeftRight },
-  { id: 'wallets', path: '/wallets', label: 'Ví & Danh mục', icon: Wallet },
-  { id: 'budgets', path: '/budgets', label: 'Ngân sách', icon: PiggyBank },
+const NAV_ITEMS: Array<{
+  id: NavTab;
+  path: string;
+  label: string;
+  description: string;
+  icon: typeof LayoutDashboard;
+}> = [
+  {
+    id: 'overview',
+    path: '/',
+    label: 'Tổng quan',
+    description: 'Một góc nhìn rõ ràng về tài chính và dòng tiền của bạn.',
+    icon: LayoutDashboard,
+  },
+  {
+    id: 'transactions',
+    path: '/transactions',
+    label: 'Giao dịch',
+    description: 'Tra cứu nhanh theo ngày, lọc chi tiết và xem lịch sử thu chi.',
+    icon: ArrowLeftRight,
+  },
+  {
+    id: 'wallets',
+    path: '/wallets',
+    label: 'Ví & Danh mục',
+    description: 'Số dư từng ví hiện tại và danh mục thu chi đang sử dụng.',
+    icon: Wallet,
+  },
+  {
+    id: 'budgets',
+    path: '/budgets',
+    label: 'Ngân sách',
+    description: 'Theo dõi tiến độ chi tiêu và cảnh báo hạn mức theo tháng.',
+    icon: PiggyBank,
+  },
 ];
 
 function tabFromPathname(pathname: string): NavTab {
@@ -212,165 +240,184 @@ export function App() {
 
   const currentLedgerMonth = overview?.currentMonth ?? defaultCurrentMonth();
   const currentLedgerToday = overview?.today ?? defaultTodayIso();
+  const activeNav = NAV_ITEMS.find((item) => item.id === activeTab) ?? NAV_ITEMS[0]!;
 
   return (
-    <div className="min-h-screen flex flex-col md:flex-row">
-      {/* Desktop sidebar */}
-      <aside
-        className="hidden md:flex md:flex-col md:w-56 shrink-0 border-r px-3 py-5 justify-between"
-        style={{
-          backgroundColor: 'var(--bg-card)',
-          borderColor: 'var(--border-subtle)',
-        }}
-      >
-        <div>
-          <div className="px-3 mb-6">
-            <h1 className="text-base font-semibold tracking-tight">Sổ Thu Chi</h1>
-            <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-              Quản lý thu chi cá nhân
-            </p>
-          </div>
-          <nav aria-label="Điều hướng chính" className="space-y-1">
-            {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
-              const active = activeTab === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => navigateTab(id)}
-                  className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors cursor-pointer"
-                  style={{
-                    backgroundColor: active ? 'var(--bg-page)' : 'transparent',
-                    color: active ? 'var(--accent)' : 'var(--text-secondary)',
-                  }}
-                >
-                  <Icon className="w-4 h-4 shrink-0" />
-                  <span>{label}</span>
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-
-        <div className="px-3 pt-4 border-t space-y-2" style={{ borderColor: 'var(--border-subtle)' }}>
-          <button
-            type="button"
-            onClick={toggleTheme}
-            className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium border transition-colors cursor-pointer"
+    <div className="min-h-screen">
+      <div className="max-w-[1440px] mx-auto px-3 sm:px-5 pt-3 pb-24 md:pb-14">
+        {/* Tier 1 & 2: Sticky Studio Header Shell (Topbar + Centered Subnav Pill) */}
+        <header className="sticky top-0 z-30 pt-1 pb-2 mb-5 space-y-2.5" style={{ backgroundColor: 'var(--bg-page)' }}>
+          {/* Tier 1: Command Topbar */}
+          <div
+            className="rounded-2xl border px-3.5 sm:px-5 py-2.5 flex items-center justify-between gap-3"
             style={{
+              backgroundColor: 'var(--bg-card)',
               borderColor: 'var(--border-subtle)',
-              color: 'var(--text-secondary)',
             }}
           >
-            {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-            <span>{isDark ? 'Chế độ sáng' : 'Chế độ tối'}</span>
-          </button>
-          {overview && (
-            <p className="text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>
-              Cập nhật: {formatTimestampVi(overview.updatedAt)}
-            </p>
-          )}
-        </div>
-      </aside>
-
-      {/* Main area */}
-      <div className="flex-1 flex flex-col min-w-0 pb-16 md:pb-0">
-        <header
-          className="border-b px-4 md:px-6 py-3 flex flex-wrap items-center justify-between gap-3"
-          style={{
-            backgroundColor: 'var(--bg-card)',
-            borderColor: 'var(--border-subtle)',
-          }}
-        >
-          <div className="flex items-center gap-3">
-            <h2 className="text-lg md:text-2xl font-semibold leading-tight">
-              {NAV_ITEMS.find((item) => item.id === activeTab)?.label}
-            </h2>
-          </div>
-
-          <div className="flex items-center gap-2 flex-wrap">
-            {/* Month picker */}
-            <div
-              className="inline-flex items-center rounded-lg border"
-              style={{ borderColor: 'var(--border-subtle)' }}
-            >
-              <button
-                type="button"
-                onClick={() => setMonth((m) => shiftMonth(m, -1))}
-                aria-label="Tháng trước"
-                className="min-w-9 min-h-9 flex items-center justify-center cursor-pointer"
-                style={{ color: 'var(--text-secondary)' }}
+            {/* Left: Brand */}
+            <div className="flex items-center gap-3 min-w-0">
+              <div
+                className="w-9 h-9 rounded-xl border flex items-center justify-center shrink-0"
+                style={{
+                  backgroundColor: 'var(--accent-subtle)',
+                  borderColor: 'var(--accent-border)',
+                  color: 'var(--accent)',
+                }}
+                aria-hidden="true"
               >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setMonth(currentLedgerMonth)}
-                title="Về tháng hiện tại"
-                className="px-2 text-xs font-medium tabular-nums cursor-pointer"
-              >
-                Tháng {formatMonthLabel(month)}
-              </button>
-              <button
-                type="button"
-                onClick={() => setMonth((m) => shiftMonth(m, 1))}
-                aria-label="Tháng sau"
-                className="min-w-9 min-h-9 flex items-center justify-center cursor-pointer"
-                style={{ color: 'var(--text-secondary)' }}
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
+                <Landmark className="w-4.5 h-4.5" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm sm:text-base font-bold tracking-tight truncate">
+                    SỔ THU CHI
+                  </span>
+                  <span
+                    className="hidden sm:inline-flex text-[10px] font-bold tracking-wider uppercase px-2 py-0.5 rounded-full"
+                    style={{
+                      backgroundColor: 'var(--accent-subtle)',
+                      color: 'var(--accent)',
+                      border: '1px solid var(--accent-border)',
+                    }}
+                  >
+                    CHỈ ĐỌC
+                  </span>
+                </div>
+                <p className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }}>
+                  Quản lý thu chi cá nhân
+                </p>
+              </div>
             </div>
 
-            <button
-              type="button"
-              onClick={togglePrivacy}
-              aria-label={hideAmounts ? 'Hiện số tiền' : 'Ẩn số tiền'}
-              title={hideAmounts ? 'Hiện số tiền' : 'Ẩn số tiền'}
-              className="min-w-11 min-h-11 md:min-w-9 md:min-h-9 px-2.5 rounded-lg border flex items-center justify-center gap-1.5 text-xs font-medium cursor-pointer"
+            {/* Center: Date & Updated Dock (Desktop) */}
+            <div
+              className="hidden lg:inline-flex items-center gap-2.5 px-4 py-1.5 rounded-full border text-xs tabular-nums"
               style={{
+                backgroundColor: 'var(--bg-elevated)',
                 borderColor: 'var(--border-subtle)',
                 color: 'var(--text-secondary)',
               }}
             >
-              {hideAmounts ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-              <span className="hidden sm:inline">{hideAmounts ? 'Đang ẩn tiền' : 'Ẩn số tiền'}</span>
-            </button>
+              <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>
+                {formatDateVi(currentLedgerToday)}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>
+                {overview ? `Cập nhật ${formatTimestampVi(overview.updatedAt)}` : 'Đang đồng bộ...'}
+              </span>
+            </div>
 
-            <button
-              type="button"
-              onClick={handleRefresh}
-              aria-label="Làm mới dữ liệu"
-              title="Làm mới dữ liệu"
-              className="min-w-11 min-h-11 md:min-w-9 md:min-h-9 px-2.5 rounded-lg border flex items-center justify-center gap-1.5 text-xs font-medium cursor-pointer"
-              style={{
-                borderColor: 'var(--border-subtle)',
-                color: 'var(--text-secondary)',
-              }}
-            >
-              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-              <span className="hidden sm:inline">Làm mới</span>
-            </button>
+            {/* Right: Privacy, Theme, Refresh */}
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={togglePrivacy}
+                aria-label={hideAmounts ? 'Hiện số tiền' : 'Ẩn số tiền'}
+                title={hideAmounts ? 'Hiện số tiền' : 'Ẩn số tiền'}
+                className="min-w-10 min-h-10 sm:min-h-9 px-2.5 rounded-xl border flex items-center justify-center gap-1.5 text-xs font-medium cursor-pointer"
+                style={{
+                  backgroundColor: hideAmounts ? 'var(--accent-subtle)' : 'var(--bg-elevated)',
+                  borderColor: hideAmounts ? 'var(--accent-border)' : 'var(--border-subtle)',
+                  color: hideAmounts ? 'var(--accent)' : 'var(--text-secondary)',
+                }}
+              >
+                {hideAmounts ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                <span className="hidden sm:inline">{hideAmounts ? 'Đang ẩn' : 'Ẩn tiền'}</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label={isDark ? 'Chuyển chế độ sáng' : 'Chuyển chế độ tối'}
-              className="md:hidden min-w-11 min-h-11 rounded-lg border flex items-center justify-center cursor-pointer"
-              style={{
-                borderColor: 'var(--border-subtle)',
-                color: 'var(--text-secondary)',
-              }}
-            >
-              {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-            </button>
+              <button
+                type="button"
+                onClick={toggleTheme}
+                aria-label={isDark ? 'Chuyển chế độ sáng' : 'Chuyển chế độ tối'}
+                title={isDark ? 'Chuyển chế độ sáng' : 'Chuyển chế độ tối'}
+                className="min-w-10 min-h-10 sm:min-w-9 sm:min-h-9 rounded-xl border flex items-center justify-center cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--bg-elevated)',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleRefresh}
+                aria-label="Tải lại số liệu"
+                title="Tải lại số liệu"
+                className="min-w-10 min-h-10 sm:min-h-9 px-3 rounded-xl border flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--bg-elevated)',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{loading ? 'Đang tải...' : 'Tải lại'}</span>
+              </button>
+            </div>
           </div>
+
+          {/* Tier 2: Centered Floating Sub-Nav Pill (Desktop & Tablet) */}
+          <nav
+            aria-label="Điều hướng chính"
+            className="hidden md:flex items-center justify-center"
+          >
+            <div
+              className="inline-flex items-center gap-1 p-1.5 rounded-full border"
+              style={{
+                backgroundColor: 'var(--bg-card)',
+                borderColor: 'var(--border-subtle)',
+              }}
+            >
+              {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+                const active = activeTab === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => navigateTab(id)}
+                    aria-current={active ? 'page' : undefined}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-full text-sm font-semibold border cursor-pointer"
+                    style={{
+                      backgroundColor: active ? 'var(--accent-subtle)' : 'transparent',
+                      borderColor: active ? 'var(--accent-border)' : 'transparent',
+                      color: active ? 'var(--accent)' : 'var(--text-secondary)',
+                    }}
+                  >
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </nav>
         </header>
 
-        <main className="flex-1 p-4 md:p-6 max-w-7xl w-full mx-auto space-y-4">
+        {/* Tier 3: Workspace Main Content */}
+        <main className="space-y-5">
+          {/* Workspace Header */}
+          <div
+            className="flex flex-wrap items-end justify-between gap-3 pb-4 border-b"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          >
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight">{activeNav.label}</h1>
+              <p className="text-sm mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+                {activeNav.description}
+              </p>
+            </div>
+            {overview && (
+              <p className="text-xs tabular-nums lg:hidden" style={{ color: 'var(--text-secondary)' }}>
+                Cập nhật: {formatTimestampVi(overview.updatedAt)}
+              </p>
+            )}
+          </div>
+
           {authError === 'expired' && (
             <section
-              className="rounded-xl border p-5 space-y-3"
+              className="rounded-2xl border p-5 space-y-3"
               style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
             >
               <p className="font-medium" style={{ color: 'var(--warning)' }}>
@@ -379,7 +426,7 @@ export function App() {
               <button
                 type="button"
                 onClick={() => window.location.reload()}
-                className="px-4 py-2 rounded-lg text-xs font-medium text-white cursor-pointer"
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-white cursor-pointer"
                 style={{ backgroundColor: 'var(--accent)' }}
               >
                 Tải lại để đăng nhập
@@ -389,7 +436,7 @@ export function App() {
 
           {authError === 'forbidden' && (
             <section
-              className="rounded-xl border p-5"
+              className="rounded-2xl border p-5"
               style={{
                 backgroundColor: 'var(--bg-card)',
                 borderColor: 'var(--border-subtle)',
@@ -402,7 +449,7 @@ export function App() {
 
           {authError === 'unconfigured' && (
             <section
-              className="rounded-xl border p-5"
+              className="rounded-2xl border p-5"
               style={{
                 backgroundColor: 'var(--bg-card)',
                 borderColor: 'var(--border-subtle)',
@@ -415,7 +462,7 @@ export function App() {
 
           {!authError && networkError && (
             <section
-              className="rounded-xl border p-4 flex items-center justify-between gap-3 text-sm"
+              className="rounded-2xl border p-4 flex items-center justify-between gap-3 text-sm"
               style={{
                 backgroundColor: 'var(--bg-card)',
                 borderColor: 'var(--border-subtle)',
@@ -426,7 +473,7 @@ export function App() {
               <button
                 type="button"
                 onClick={handleRefresh}
-                className="px-3 py-1.5 rounded-lg border text-xs font-medium cursor-pointer"
+                className="px-3 py-1.5 rounded-xl border text-xs font-medium cursor-pointer"
                 style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
               >
                 Thử lại
@@ -439,11 +486,16 @@ export function App() {
               {activeTab === 'overview' && (
                 <OverviewPage
                   data={overview}
+                  wallets={wallets}
+                  month={month}
+                  currentMonth={currentLedgerMonth}
                   loading={loading}
                   hideAmounts={hideAmounts}
+                  onChangeMonth={setMonth}
                   onSelectTransaction={setSelectedTx}
                   onSelectDay={handleSelectDayFromOverview}
                   onViewAllTransactions={() => navigateTab('transactions')}
+                  onViewWallets={() => navigateTab('wallets')}
                 />
               )}
 
@@ -482,6 +534,8 @@ export function App() {
                       : null
                   }
                   month={month}
+                  currentMonth={currentLedgerMonth}
+                  onChangeMonth={setMonth}
                   hideAmounts={hideAmounts}
                 />
               )}
@@ -513,7 +567,8 @@ export function App() {
               key={id}
               type="button"
               onClick={() => navigateTab(id)}
-              className="min-h-14 flex flex-col items-center justify-center gap-1 text-[11px] font-medium cursor-pointer"
+              aria-current={active ? 'page' : undefined}
+              className="min-h-14 flex flex-col items-center justify-center gap-1 text-[11px] font-semibold cursor-pointer"
               style={{ color: active ? 'var(--accent)' : 'var(--text-secondary)' }}
             >
               <Icon className="w-5 h-5" />
