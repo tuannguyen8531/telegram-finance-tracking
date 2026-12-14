@@ -9,6 +9,7 @@ import {
   PiggyBank,
   RefreshCw,
   Sun,
+  Tag,
   Wallet,
 } from 'lucide-react';
 import { apiGet } from './api';
@@ -20,9 +21,10 @@ import {
   formatTimestampVi,
 } from './format';
 import { BudgetsPage } from './pages/BudgetsPage';
+import { CategoriesPage } from './pages/CategoriesPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { type DateRangePreset, TransactionsPage } from './pages/TransactionsPage';
-import { WalletsCategoriesPage } from './pages/WalletsCategoriesPage';
+import { WalletsPage } from './pages/WalletsPage';
 import type {
   CategoriesData,
   OverviewData,
@@ -30,7 +32,7 @@ import type {
   WalletsData,
 } from './types';
 
-type NavTab = 'overview' | 'transactions' | 'wallets' | 'budgets';
+type NavTab = 'overview' | 'transactions' | 'wallets' | 'categories' | 'budgets';
 type AuthErrorKind = 'expired' | 'forbidden' | 'unconfigured' | null;
 
 const NAV_ITEMS: Array<{
@@ -44,7 +46,7 @@ const NAV_ITEMS: Array<{
     id: 'overview',
     path: '/',
     label: 'Tổng quan',
-    description: 'Một góc nhìn rõ ràng về tài chính và dòng tiền của bạn.',
+    description: 'Một góc nhìn rõ ràng về tài chính của bạn.',
     icon: LayoutDashboard,
   },
   {
@@ -57,9 +59,16 @@ const NAV_ITEMS: Array<{
   {
     id: 'wallets',
     path: '/wallets',
-    label: 'Ví & Danh mục',
-    description: 'Số dư từng ví hiện tại và danh mục thu chi đang sử dụng.',
+    label: 'Ví tiền',
+    description: 'Số dư các ví hiện tại theo số dư ban đầu và lịch sử giao dịch.',
     icon: Wallet,
+  },
+  {
+    id: 'categories',
+    path: '/categories',
+    label: 'Danh mục',
+    description: 'Danh mục chi tiêu và thu nhập đang dùng trong sổ.',
+    icon: Tag,
   },
   {
     id: 'budgets',
@@ -106,6 +115,7 @@ export function App() {
   const [categories, setCategories] = useState<CategoriesData | null>(null);
   const [selectedTx, setSelectedTx] = useState<TransactionItem | null>(null);
   const [txDatePreset, setTxDatePreset] = useState<DateRangePreset | null>(null);
+  const [drilledFromOverview, setDrilledFromOverview] = useState(false);
 
   const toggleTheme = () => {
     setIsDark((prev) => {
@@ -174,7 +184,7 @@ export function App() {
     try {
       const [wRes, cRes] = await Promise.all([
         apiGet<WalletsData>('/api/wallets', signal),
-        apiGet<CategoriesData>('/api/categories', signal),
+        apiGet<CategoriesData>('/api/categories?includeArchived=1', signal),
       ]);
 
       const firstFailure = [wRes, cRes].find((r) => !r.ok);
@@ -212,6 +222,9 @@ export function App() {
   }, [loadReferenceData, refreshKey]);
 
   const navigateTab = useCallback((nextTab: NavTab) => {
+    if (nextTab !== 'transactions') {
+      setDrilledFromOverview(false);
+    }
     setActiveTab(nextTab);
     if (typeof window !== 'undefined') {
       const nextPath = pathFromTab(nextTab);
@@ -235,6 +248,7 @@ export function App() {
 
   const handleSelectDayFromOverview = (date: string) => {
     setTxDatePreset({ fromDate: date, toDate: date, nonce: Date.now() });
+    setDrilledFromOverview(true);
     navigateTab('transactions');
   };
 
@@ -244,7 +258,7 @@ export function App() {
 
   return (
     <div className="min-h-screen">
-      <div className="w-full px-3 sm:px-5 lg:px-8 pt-3 pb-24 md:pb-14">
+      <div className="max-w-[1560px] mx-auto px-3 sm:px-5 pt-3.5 pb-24 md:pb-16">
         {/* Tier 1 & 2: Sticky Studio Header Shell (Topbar + Centered Subnav Pill) */}
         <header className="sticky top-0 z-30 pt-1 pb-2 mb-5 space-y-2.5" style={{ backgroundColor: 'var(--bg-page)' }}>
           {/* Tier 1: Command Topbar */}
@@ -396,7 +410,7 @@ export function App() {
         </header>
 
         {/* Tier 3: Workspace Main Content */}
-        <main className="space-y-5">
+        <main className="md:px-5 space-y-5">
           {/* Workspace Header */}
           <div
             className="flex flex-wrap items-end justify-between gap-3 pb-4 border-b"
@@ -502,23 +516,31 @@ export function App() {
               {activeTab === 'transactions' && (
                 <TransactionsPage
                   wallets={wallets?.items ?? []}
-                  categories={categories?.items ?? []}
+                  categories={(categories?.items ?? []).filter((c) => !c.isArchived)}
                   today={currentLedgerToday}
                   currentMonth={currentLedgerMonth}
                   hideAmounts={hideAmounts}
                   refreshKey={refreshKey}
                   initialDateRange={txDatePreset}
+                  onBackToOverview={
+                    drilledFromOverview
+                      ? () => {
+                          setDrilledFromOverview(false);
+                          navigateTab('overview');
+                        }
+                      : undefined
+                  }
                   onSelectTransaction={setSelectedTx}
                   onAuthError={(kind) => setAuthError(kind)}
                 />
               )}
 
               {activeTab === 'wallets' && (
-                <WalletsCategoriesPage
-                  wallets={wallets}
-                  categories={categories}
-                  hideAmounts={hideAmounts}
-                />
+                <WalletsPage wallets={wallets} hideAmounts={hideAmounts} />
+              )}
+
+              {activeTab === 'categories' && (
+                <CategoriesPage categories={categories} />
               )}
 
               {activeTab === 'budgets' && (
@@ -555,7 +577,7 @@ export function App() {
       {/* Mobile bottom navigation */}
       <nav
         aria-label="Điều hướng di động"
-        className="md:hidden fixed bottom-0 inset-x-0 border-t grid grid-cols-4 z-30"
+        className="md:hidden fixed bottom-0 inset-x-0 border-t grid grid-cols-5 z-30"
         style={{
           backgroundColor: 'var(--bg-card)',
           borderColor: 'var(--border-subtle)',

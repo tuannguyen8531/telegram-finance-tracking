@@ -32,6 +32,7 @@ interface TransactionsPageProps {
   hideAmounts: boolean;
   refreshKey: number;
   initialDateRange: DateRangePreset | null;
+  onBackToOverview?: () => void;
   onSelectTransaction: (tx: TransactionItem) => void;
   onAuthError: (kind: 'expired' | 'forbidden' | 'unconfigured') => void;
 }
@@ -51,6 +52,7 @@ export function TransactionsPage({
   hideAmounts,
   refreshKey,
   initialDateRange,
+  onBackToOverview,
   onSelectTransaction,
   onAuthError,
 }: TransactionsPageProps) {
@@ -179,6 +181,21 @@ export function TransactionsPage({
 
   return (
     <div className="space-y-5">
+      {onBackToOverview && (
+        <button
+          type="button"
+          onClick={onBackToOverview}
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-full border text-xs font-semibold cursor-pointer"
+          style={{
+            backgroundColor: 'var(--bg-card)',
+            borderColor: 'var(--border-subtle)',
+            color: 'var(--accent)',
+          }}
+        >
+          ← Quay lại Tổng quan
+        </button>
+      )}
+
       {/* Unified Filter Panel (matching finance-tracker .filters) */}
       <section
         className="rounded-2xl border p-4 sm:p-5 space-y-4"

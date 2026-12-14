@@ -115,23 +115,23 @@ export function OverviewPage({
       </div>
 
       {loading && !data ? (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="grid grid-cols-1 lg:grid-cols-[1.5fr_1fr] gap-5">
           <div
-            className="lg:col-span-7 h-64 rounded-2xl border"
+            className="h-64 rounded-2xl border"
             style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
           />
           <div
-            className="lg:col-span-5 h-64 rounded-2xl border"
+            className="h-64 rounded-2xl border"
             style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
           />
         </div>
       ) : !data ? null : (
         <>
-          {/* Row 1: Asymmetric Master Financial Overview (7:5) */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            {/* Left (7 cols): Hero Net Worth & Monthly Cashflow Card */}
+          {/* Row 1: Asymmetric Master Financial Overview (1.5fr : 1fr) */}
+          <div className="grid grid-cols-1 lg:grid-cols-[1.5fr_1fr] gap-5">
+            {/* Left (1.5fr): Hero Net Worth & Monthly Cashflow Card */}
             <article
-              className="lg:col-span-7 rounded-2xl border p-5 sm:p-6 flex flex-col justify-between gap-5"
+              className="rounded-2xl border p-5 sm:p-6 flex flex-col justify-between gap-5 min-w-0"
               style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
             >
               <div className="pb-5 border-b" style={{ borderColor: 'var(--border-subtle)' }}>
@@ -234,9 +234,9 @@ export function OverviewPage({
               </div>
             </article>
 
-            {/* Right (5 cols): Wallets Distribution Snapshot */}
+            {/* Right (1fr): Wallets Distribution Snapshot */}
             <article
-              className="lg:col-span-5 rounded-2xl border p-5 sm:p-6 flex flex-col"
+              className="rounded-2xl border p-5 sm:p-6 flex flex-col min-w-0"
               style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
             >
               <div className="flex items-start justify-between gap-2 mb-4">
@@ -335,10 +335,104 @@ export function OverviewPage({
             />
           </Suspense>
 
-          {/* Row 3: Budgets (5 cols) + Recent Activity Feed (7 cols) */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          {/* Row 3: Full-width Recent Activity Feed (matching finance-tracker .recent-panel) */}
+          <section
+            className="rounded-2xl border p-5 sm:p-6"
+            style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
+          >
+            <div className="flex items-start justify-between gap-2 mb-4">
+              <div>
+                <span
+                  className="text-[11px] font-bold uppercase tracking-wider"
+                  style={{ color: 'var(--accent)' }}
+                >
+                  Nhật ký hoạt động
+                </span>
+                <h2 className="text-base font-semibold mt-0.5">Giao dịch gần đây</h2>
+                <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+                  Tháng {monthLabel} · chọn dòng để xem chi tiết
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onViewAllTransactions}
+                className="text-xs font-semibold cursor-pointer"
+                style={{ color: 'var(--accent)' }}
+              >
+                Xem tất cả giao dịch →
+              </button>
+            </div>
+
+            {data.recentTransactions.length === 0 ? (
+              <p className="text-sm py-8 text-center" style={{ color: 'var(--text-secondary)' }}>
+                Chưa có giao dịch nào trong tháng {monthLabel}.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {data.recentTransactions.map((tx) => {
+                  const amountColor =
+                    tx.type === 'INCOME'
+                      ? 'var(--income)'
+                      : tx.type === 'EXPENSE'
+                        ? 'var(--expense)'
+                        : 'var(--transfer)';
+
+                  return (
+                    <button
+                      key={tx.id}
+                      type="button"
+                      onClick={() => onSelectTransaction(tx)}
+                      className="w-full rounded-xl border px-4 py-3 flex items-center gap-3.5 text-left cursor-pointer"
+                      style={{
+                        backgroundColor: 'var(--bg-elevated)',
+                        borderColor: 'var(--border-subtle)',
+                      }}
+                    >
+                      <div
+                        className="w-10 h-10 rounded-xl border flex items-center justify-center shrink-0"
+                        style={{
+                          backgroundColor: 'var(--bg-card)',
+                          borderColor: 'var(--border-subtle)',
+                          color: amountColor,
+                        }}
+                        aria-hidden="true"
+                      >
+                        {tx.type === 'INCOME' ? (
+                          <Plus className="w-4.5 h-4.5" />
+                        ) : tx.type === 'EXPENSE' ? (
+                          <Minus className="w-4.5 h-4.5" />
+                        ) : (
+                          <ArrowLeftRight className="w-4 h-4" />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="font-semibold text-sm truncate">
+                          {tx.note || (tx.type === 'TRANSFER' ? 'Chuyển ví' : tx.categoryName)}
+                        </p>
+                        <p className="text-xs mt-0.5 truncate" style={{ color: 'var(--text-secondary)' }}>
+                          {formatDateVi(tx.date)} · {TX_TYPE_LABELS[tx.type]} ·{' '}
+                          {tx.type === 'TRANSFER'
+                            ? `${tx.walletName} → ${tx.toWalletName}`
+                            : `${tx.categoryName} · ${tx.walletName}`}
+                        </p>
+                      </div>
+                      <span
+                        className="text-sm sm:text-base font-bold tabular-nums shrink-0 text-right"
+                        style={{ color: amountColor }}
+                      >
+                        {formatSignedAmount(tx.type, tx.amount, hideAmounts)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {/* Row 4: Monthly Budgets Snapshot (when budgets exist) */}
+          {data.budgets.length > 0 && (
             <section
-              className="lg:col-span-5 rounded-2xl border p-5 sm:p-6 order-2 lg:order-1"
+              className="rounded-2xl border p-5 sm:p-6"
               style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
             >
               <div className="mb-4">
@@ -355,100 +449,7 @@ export function OverviewPage({
               </div>
               <BudgetCardList budgets={data.budgets} hideAmounts={hideAmounts} />
             </section>
-
-            <section
-              className="lg:col-span-7 rounded-2xl border p-5 sm:p-6 order-1 lg:order-2"
-              style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
-            >
-              <div className="flex items-start justify-between gap-2 mb-4">
-                <div>
-                  <span
-                    className="text-[11px] font-bold uppercase tracking-wider"
-                    style={{ color: 'var(--accent)' }}
-                  >
-                    Nhật ký hoạt động
-                  </span>
-                  <h2 className="text-base font-semibold mt-0.5">Giao dịch gần đây</h2>
-                  <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-                    Tháng {monthLabel} · chọn dòng để xem chi tiết
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={onViewAllTransactions}
-                  className="text-xs font-semibold cursor-pointer"
-                  style={{ color: 'var(--accent)' }}
-                >
-                  Xem tất cả →
-                </button>
-              </div>
-
-              {data.recentTransactions.length === 0 ? (
-                <p className="text-sm py-8 text-center" style={{ color: 'var(--text-secondary)' }}>
-                  Chưa có giao dịch nào trong tháng {monthLabel}.
-                </p>
-              ) : (
-                <div className="space-y-2">
-                  {data.recentTransactions.map((tx) => {
-                    const amountColor =
-                      tx.type === 'INCOME'
-                        ? 'var(--income)'
-                        : tx.type === 'EXPENSE'
-                          ? 'var(--expense)'
-                          : 'var(--transfer)';
-
-                    return (
-                      <button
-                        key={tx.id}
-                        type="button"
-                        onClick={() => onSelectTransaction(tx)}
-                        className="w-full rounded-xl border px-3.5 py-3 flex items-center gap-3 text-left cursor-pointer"
-                        style={{
-                          backgroundColor: 'var(--bg-elevated)',
-                          borderColor: 'var(--border-subtle)',
-                        }}
-                      >
-                        <div
-                          className="w-9 h-9 rounded-lg border flex items-center justify-center shrink-0"
-                          style={{
-                            backgroundColor: 'var(--bg-card)',
-                            borderColor: 'var(--border-subtle)',
-                            color: amountColor,
-                          }}
-                          aria-hidden="true"
-                        >
-                          {tx.type === 'INCOME' ? (
-                            <Plus className="w-4 h-4" />
-                          ) : tx.type === 'EXPENSE' ? (
-                            <Minus className="w-4 h-4" />
-                          ) : (
-                            <ArrowLeftRight className="w-3.5 h-3.5" />
-                          )}
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <p className="font-semibold text-sm truncate">
-                            {tx.note || (tx.type === 'TRANSFER' ? 'Chuyển ví' : tx.categoryName)}
-                          </p>
-                          <p className="text-xs mt-0.5 truncate" style={{ color: 'var(--text-secondary)' }}>
-                            {formatDateVi(tx.date)} · {TX_TYPE_LABELS[tx.type]} ·{' '}
-                            {tx.type === 'TRANSFER'
-                              ? `${tx.walletName} → ${tx.toWalletName}`
-                              : `${tx.categoryName} · ${tx.walletName}`}
-                          </p>
-                        </div>
-                        <span
-                          className="text-sm font-bold tabular-nums shrink-0 text-right"
-                          style={{ color: amountColor }}
-                        >
-                          {formatSignedAmount(tx.type, tx.amount, hideAmounts)}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
-          </div>
+          )}
         </>
       )}
     </div>

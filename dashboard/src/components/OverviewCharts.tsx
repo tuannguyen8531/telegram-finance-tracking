@@ -67,10 +67,10 @@ export default function OverviewCharts({
   const topCategories = expenseByCategory.slice(0, 8);
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-      {/* 7 cols: Toggleable 7-day daily bar chart / 6-month line chart */}
+    <div className="grid grid-cols-1 lg:grid-cols-[1.4fr_1fr] gap-5">
+      {/* Left (1.4fr): Toggleable 7-day daily bar chart / 6-month line chart */}
       <section
-        className="lg:col-span-7 rounded-2xl border p-5 sm:p-6 flex flex-col"
+        className="rounded-2xl border p-5 sm:p-6 flex flex-col min-w-0"
         style={{
           backgroundColor: 'var(--bg-card)',
           borderColor: 'var(--border-subtle)',
@@ -287,9 +287,9 @@ export default function OverviewCharts({
         )}
       </section>
 
-      {/* 5 cols: Expense by category horizontal bar + text breakdown */}
+      {/* Right (1fr): Expense by category horizontal bar + text breakdown */}
       <section
-        className="lg:col-span-5 rounded-2xl border p-5 sm:p-6 flex flex-col"
+        className="rounded-2xl border p-5 sm:p-6 flex flex-col min-w-0"
         style={{
           backgroundColor: 'var(--bg-card)',
           borderColor: 'var(--border-subtle)',
