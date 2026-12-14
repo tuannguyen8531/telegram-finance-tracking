@@ -27,6 +27,7 @@ interface OverviewChartsProps {
   hideAmounts: boolean;
   month: string;
   onSelectDay: (date: string) => void;
+  onSelectCategory: (categoryId: string) => void;
 }
 
 type TrendMode = '6m' | '7d';
@@ -48,6 +49,7 @@ export default function OverviewCharts({
   hideAmounts,
   month,
   onSelectDay,
+  onSelectCategory,
 }: OverviewChartsProps) {
   const [mode, setMode] = useState<TrendMode>('7d');
 
@@ -306,7 +308,7 @@ export default function OverviewCharts({
           </span>
           <h3 className="text-base font-semibold mt-0.5">Phân bổ chi tiêu</h3>
           <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-            Tháng {formatMonthLabel(month)} (xếp giảm dần)
+            Tháng {formatMonthLabel(month)} · chọn danh mục để xem chi tiết
           </p>
         </div>
 
@@ -321,6 +323,11 @@ export default function OverviewCharts({
                 data={topCategories}
                 layout="vertical"
                 margin={{ top: 0, right: 12, left: 0, bottom: 0 }}
+                onClick={(state) => {
+                  const idx = Number(state?.activeTooltipIndex);
+                  const clicked = Number.isInteger(idx) ? topCategories[idx] : undefined;
+                  if (clicked?.categoryId) onSelectCategory(clicked.categoryId);
+                }}
               >
                 <CartesianGrid stroke="var(--border-subtle)" strokeDasharray="3 3" horizontal={false} />
                 <XAxis
@@ -361,6 +368,7 @@ export default function OverviewCharts({
                   radius={[0, 4, 4, 0]}
                   barSize={16}
                   isAnimationActive={false}
+                  className="cursor-pointer"
                 />
               </BarChart>
             </ResponsiveContainer>

@@ -609,7 +609,12 @@ export interface PeriodSummary {
   net: number;
   count: number;
   transferCount: number;
-  byCategory: Array<{ categoryName: string; type: TransactionType; total: number }>;
+  byCategory: Array<{
+    categoryId: string;
+    categoryName: string;
+    type: TransactionType;
+    total: number;
+  }>;
 }
 
 export async function getPeriodSummary(
@@ -655,6 +660,7 @@ export async function getPeriodSummary(
   const { results } = await db
     .prepare(
       `SELECT
+         COALESCE(c.id, '') AS category_id,
          COALESCE(c.name, 'Khác') AS category_name,
          t.type AS type,
          SUM(t.amount) AS total,
@@ -666,7 +672,13 @@ export async function getPeriodSummary(
        ORDER BY t.type ASC, total DESC`,
     )
     .bind(...bindings)
-    .all<{ category_name: string; type: TransactionType; total: number; cnt: number }>();
+    .all<{
+      category_id: string;
+      category_name: string;
+      type: TransactionType;
+      total: number;
+      cnt: number;
+    }>();
 
   let totalIncome = 0;
   let totalExpense = 0;
@@ -682,7 +694,12 @@ export async function getPeriodSummary(
     count += row.cnt;
     if (row.type === 'INCOME') totalIncome += row.total;
     if (row.type === 'EXPENSE') totalExpense += row.total;
-    byCategory.push({ categoryName: row.category_name, type: row.type, total: row.total });
+    byCategory.push({
+      categoryId: row.category_id,
+      categoryName: row.category_name,
+      type: row.type,
+      total: row.total,
+    });
   }
 
   return {

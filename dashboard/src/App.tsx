@@ -20,11 +20,12 @@ import {
   formatDateVi,
   formatLunarDateVi,
   formatTimestampVi,
+  monthDateBounds,
 } from './format';
 import { BudgetsPage } from './pages/BudgetsPage';
 import { CategoriesPage } from './pages/CategoriesPage';
 import { OverviewPage } from './pages/OverviewPage';
-import { type DateRangePreset, TransactionsPage } from './pages/TransactionsPage';
+import { type TransactionFilterPreset, TransactionsPage } from './pages/TransactionsPage';
 import { WalletsPage } from './pages/WalletsPage';
 import type {
   CategoriesData,
@@ -115,7 +116,7 @@ export function App() {
   const [wallets, setWallets] = useState<WalletsData | null>(null);
   const [categories, setCategories] = useState<CategoriesData | null>(null);
   const [selectedTx, setSelectedTx] = useState<TransactionItem | null>(null);
-  const [txDatePreset, setTxDatePreset] = useState<DateRangePreset | null>(null);
+  const [txFilterPreset, setTxFilterPreset] = useState<TransactionFilterPreset | null>(null);
   const [drilledFromOverview, setDrilledFromOverview] = useState(false);
 
   const toggleTheme = () => {
@@ -248,7 +249,22 @@ export function App() {
   };
 
   const handleSelectDayFromOverview = (date: string) => {
-    setTxDatePreset({ fromDate: date, toDate: date, nonce: Date.now() });
+    setTxFilterPreset({ fromDate: date, toDate: date, nonce: Date.now() });
+    setDrilledFromOverview(true);
+    navigateTab('transactions');
+  };
+
+  const handleSelectCategoryFromOverview = (categoryId: string) => {
+    const targetMonth = overview?.month ?? month;
+    const bounds = monthDateBounds(targetMonth);
+    setTxFilterPreset({
+      fromDate: bounds.fromDate,
+      toDate: bounds.toDate,
+      month: targetMonth,
+      categoryId,
+      type: 'EXPENSE',
+      nonce: Date.now(),
+    });
     setDrilledFromOverview(true);
     navigateTab('transactions');
   };
@@ -500,11 +516,14 @@ export function App() {
                   currentMonth={currentLedgerMonth}
                   loading={loading}
                   hideAmounts={hideAmounts}
+                  refreshKey={refreshKey}
                   onChangeMonth={setMonth}
                   onSelectTransaction={setSelectedTx}
                   onSelectDay={handleSelectDayFromOverview}
+                  onSelectCategory={handleSelectCategoryFromOverview}
                   onViewAllTransactions={() => navigateTab('transactions')}
                   onViewWallets={() => navigateTab('wallets')}
+                  onAuthError={(kind) => setAuthError(kind)}
                 />
               )}
 
@@ -516,7 +535,7 @@ export function App() {
                   currentMonth={currentLedgerMonth}
                   hideAmounts={hideAmounts}
                   refreshKey={refreshKey}
-                  initialDateRange={txDatePreset}
+                  initialFilter={txFilterPreset}
                   onBackToOverview={
                     drilledFromOverview
                       ? () => {

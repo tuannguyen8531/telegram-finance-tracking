@@ -4,8 +4,10 @@ import { type AccessAuthOptions, verifyAccessRequest } from './auth';
 import {
   handleBudgets,
   handleCategories,
+  handleCompare,
   handleOverview,
   handleTransactionDetail,
+  handleTransactionsExport,
   handleTransactionsList,
   handleWallets,
 } from './routes';
@@ -95,7 +97,9 @@ export function createDashboardApp(authOptions?: AccessAuthOptions) {
   });
 
   app.get('/api/overview', handleOverview);
+  app.get('/api/compare', handleCompare);
   app.get('/api/transactions', handleTransactionsList);
+  app.get('/api/transactions/export', handleTransactionsExport);
   app.get('/api/transactions/:id', handleTransactionDetail);
   app.get('/api/wallets', handleWallets);
   app.get('/api/categories', handleCategories);

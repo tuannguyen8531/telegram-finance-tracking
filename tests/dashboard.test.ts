@@ -1,10 +1,12 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearJwksCache } from '../dashboard/api/auth';
+import { sanitizeCsvCell } from '../dashboard/api/csv';
 import { createDashboardApp } from '../dashboard/api/index';
 import { classifyBudgetUiStatus } from '../dashboard/api/routes';
 import type {
   DashboardBudgetsResponse,
   DashboardCategoriesResponse,
+  DashboardComparisonResponse,
   DashboardEnv,
   DashboardOverviewResponse,
   DashboardTransactionDetailResponse,
@@ -423,6 +425,7 @@ describe('Dashboard Worker Access & Local D1', () => {
       deltaPercent: 50,
     });
     expect(body.budgets[0]?.uiStatus).toBe('exceeded');
+    expect(body.expenseByCategory[0]?.categoryId).toBe(foodCat.id);
     expect(body.recentTransactions.some((t) => t.id === deletedTx.id)).toBe(false);
   });
 
@@ -524,5 +527,182 @@ describe('Dashboard Worker Access & Local D1', () => {
     );
     expect(res.status).toBe(401);
     expect(await res.json()).toEqual({ ok: false, error: 'UNAUTHORIZED' });
+  });
+
+  it('sanitizes CSV formula cells and exports filtered UTF-8 BOM CSV on /api/transactions/export', async () => {
+    expect(sanitizeCsvCell('=SUM(A1:A2)')).toBe("'=SUM(A1:A2)");
+    expect(sanitizeCsvCell('+cmd|calc')).toBe("'+cmd|calc");
+    expect(sanitizeCsvCell('-1+1')).toBe("'-1+1");
+    expect(sanitizeCsvCell('@HYPERLINK("http://evil")')).toBe(`"'@HYPERLINK(""http://evil"")"`);
+    expect(sanitizeCsvCell('  =1+1')).toBe("'  =1+1");
+    expect(sanitizeCsvCell('Cà phê, "bánh mì"')).toBe('"Cà phê, ""bánh mì"""');
+    expect(sanitizeCsvCell(125000)).toBe('125000');
+
+    const wCash = await createWallet(db, {
+      name: 'Tiền mặt',
+      type: 'CASH',
+      openingBalance: 1_000_000,
+      openedOn: '2026-01-01',
+    });
+    const cats = await listCategories(db, { type: 'EXPENSE' });
+    const foodCat = cats[0]!;
+    const otherCat = cats[1]!;
+
+    await createTransaction(
+      db,
+      {
+        date: '2026-03-05',
+        type: 'EXPENSE',
+        amount: 65_000,
+        walletId: wCash.id,
+        categoryId: foodCat.id,
+        note: '=1+1, Phở bò',
+      },
+      '2026-03-10',
+    );
+    await createTransaction(
+      db,
+      {
+        date: '2026-03-06',
+        type: 'EXPENSE',
+        amount: 200_000,
+        walletId: wCash.id,
+        categoryId: otherCat.id,
+        note: 'Mua sách',
+      },
+      '2026-03-10',
+    );
+    const deleted = await createTransaction(
+      db,
+      {
+        date: '2026-03-07',
+        type: 'EXPENSE',
+        amount: 99_000,
+        walletId: wCash.id,
+        categoryId: foodCat.id,
+        note: 'Đã xóa',
+      },
+      '2026-03-10',
+    );
+    await softDeleteTransaction(db, deleted.id, deleted.revision);
+
+    const app = createDashboardApp({
+      jwksFetcher: vi.fn(async () => ({ keys: [key1.publicJwk] })),
+    });
+    const token = await signJwt(key1);
+    const headers = { 'Cf-Access-Jwt-Assertion': token };
+
+    const res = await app.fetch(
+      new Request(
+        `https://finance-dashboard.example.workers.dev/api/transactions/export?fromDate=2026-03-01&toDate=2026-03-31&categoryId=${encodeURIComponent(foodCat.id)}`,
+        { headers },
+      ),
+      baseEnv({ DB: db }),
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Content-Type')).toBe('text/csv; charset=utf-8');
+    expect(res.headers.get('Cache-Control')).toBe('private, no-store');
+    expect(res.headers.get('Content-Disposition')).toContain('so-thu-chi-2026-03-01_2026-03-31.csv');
+    expect(res.headers.get('X-Export-Count')).toBe('1');
+
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    expect(Array.from(bytes.slice(0, 3))).toEqual([0xef, 0xbb, 0xbf]);
+    const text = new TextDecoder('utf-8').decode(bytes);
+    expect(text).toContain('65000');
+    expect(text).toContain(`"'=1+1, Phở bò"`);
+    expect(text).not.toContain('Mua sách');
+    expect(text).not.toContain('Đã xóa');
+  });
+
+  it('compares two periods and expense categories on /api/compare', async () => {
+    const wBank = await createWallet(db, {
+      name: 'VCB',
+      type: 'BANK',
+      openingBalance: 10_000_000,
+      openedOn: '2026-01-01',
+    });
+    const expenseCats = await listCategories(db, { type: 'EXPENSE' });
+    const incomeCats = await listCategories(db, { type: 'INCOME' });
+    const catA = expenseCats[0]!;
+    const catB = expenseCats[1]!;
+    const salaryCat = incomeCats[0]!;
+
+    // Month B (2026-02): income 10tr, expense catA 2tr
+    await createTransaction(
+      db,
+      { date: '2026-02-10', type: 'INCOME', amount: 10_000_000, walletId: wBank.id, categoryId: salaryCat.id, note: 'Lương T2' },
+      '2026-03-20',
+    );
+    await createTransaction(
+      db,
+      { date: '2026-02-12', type: 'EXPENSE', amount: 2_000_000, walletId: wBank.id, categoryId: catA.id, note: 'Ăn T2' },
+      '2026-03-20',
+    );
+
+    // Month A (2026-03): income 12tr, expense catA 3tr, catB 500k
+    await createTransaction(
+      db,
+      { date: '2026-03-10', type: 'INCOME', amount: 12_000_000, walletId: wBank.id, categoryId: salaryCat.id, note: 'Lương T3' },
+      '2026-03-20',
+    );
+    await createTransaction(
+      db,
+      { date: '2026-03-12', type: 'EXPENSE', amount: 3_000_000, walletId: wBank.id, categoryId: catA.id, note: 'Ăn T3' },
+      '2026-03-20',
+    );
+    await createTransaction(
+      db,
+      { date: '2026-03-15', type: 'EXPENSE', amount: 500_000, walletId: wBank.id, categoryId: catB.id, note: 'Mua sắm T3' },
+      '2026-03-20',
+    );
+
+    const app = createDashboardApp({
+      jwksFetcher: vi.fn(async () => ({ keys: [key1.publicJwk] })),
+    });
+    const token = await signJwt(key1);
+    const headers = { 'Cf-Access-Jwt-Assertion': token };
+
+    const badRes = await app.fetch(
+      new Request('https://finance-dashboard.example.workers.dev/api/compare?monthA=2026-13', { headers }),
+      baseEnv({ DB: db }),
+    );
+    expect(badRes.status).toBe(400);
+
+    const res = await app.fetch(
+      new Request('https://finance-dashboard.example.workers.dev/api/compare?monthA=2026-03&monthB=2026-02', {
+        headers,
+      }),
+      baseEnv({ DB: db }),
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as DashboardComparisonResponse;
+
+    expect(body.monthA).toBe('2026-03');
+    expect(body.monthB).toBe('2026-02');
+    expect(body.summaryA.totalExpense).toBe(3_500_000);
+    expect(body.summaryB.totalExpense).toBe(2_000_000);
+    expect(body.deltas).toEqual({
+      incomeDelta: 2_000_000,
+      incomeDeltaPercent: 20,
+      expenseDelta: 1_500_000,
+      expenseDeltaPercent: 75,
+      netDelta: 500_000,
+      netDeltaPercent: 6.3,
+    });
+    expect(body.expenseByCategory).toHaveLength(2);
+    expect(body.expenseByCategory[0]).toMatchObject({
+      categoryId: catA.id,
+      amountA: 3_000_000,
+      amountB: 2_000_000,
+      delta: 1_000_000,
+      deltaPercent: 50,
+    });
+    expect(body.expenseByCategory[1]).toMatchObject({
+      categoryId: catB.id,
+      amountA: 500_000,
+      amountB: 0,
+      delta: 500_000,
+      deltaPercent: null,
+    });
   });
 });

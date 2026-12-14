@@ -15,12 +15,15 @@ import { AppError } from '../../src/errors';
 import type { BudgetWithUsage, TransactionDetail, TransactionType } from '../../src/types';
 import { currentMonthInTimezone, nowIso, todayInTimezone } from '../../src/utils/datetime';
 import { assertCalendarDate, assertMonth, assertTransactionType } from '../../src/utils/validation';
+import { buildTransactionsCsv } from './csv';
 import type {
   AccessIdentity,
   BudgetUiStatus,
   DashboardBudgetItem,
   DashboardBudgetsResponse,
   DashboardCategoriesResponse,
+  DashboardComparisonCategoryItem,
+  DashboardComparisonResponse,
   DashboardEnv,
   DashboardErrorResponse,
   DashboardOverviewResponse,
@@ -153,6 +156,7 @@ export async function handleOverview(c: DashboardContext) {
     const expenseByCategory = summary.byCategory
       .filter((item) => item.type === 'EXPENSE')
       .map((item) => ({
+        categoryId: item.categoryId,
         categoryName: item.categoryName,
         total: item.total,
         percent:
@@ -388,6 +392,217 @@ export async function handleBudgets(c: DashboardContext) {
       currentMonth,
       items: budgets.map(mapBudget),
     };
+    return c.json(body);
+  } catch (err) {
+    return handleRouteError(c, err);
+  }
+}
+
+const EXPORT_BATCH_SIZE = 500;
+const EXPORT_MAX_ROWS = 10_000;
+
+function sanitizeFilenameSegment(value: string): string {
+  return value.replace(/[^0-9A-Za-z_-]/g, '');
+}
+
+export async function handleTransactionsExport(c: DashboardContext) {
+  const db = requireDb(c);
+  if (!db) {
+    return c.json<DashboardErrorResponse>({ ok: false, error: 'STORAGE_ERROR' }, 503);
+  }
+
+  try {
+    const monthParam = c.req.query('month')?.trim();
+    const fromDateParam = c.req.query('fromDate')?.trim();
+    const toDateParam = c.req.query('toDate')?.trim();
+    const walletId = c.req.query('walletId')?.trim() || undefined;
+    const categoryId = c.req.query('categoryId')?.trim() || undefined;
+    const typeParam = c.req.query('type')?.trim();
+    const search = c.req.query('search')?.trim() || undefined;
+
+    const month = monthParam ? assertMonth(monthParam, 'Tháng lọc') : undefined;
+    const fromDate = fromDateParam ? assertCalendarDate(fromDateParam, 'Từ ngày') : undefined;
+    const toDate = toDateParam ? assertCalendarDate(toDateParam, 'Đến ngày') : undefined;
+    const type: TransactionType | undefined = typeParam
+      ? assertTransactionType(typeParam)
+      : undefined;
+
+    if (fromDate && toDate && fromDate > toDate) {
+      throw new AppError('VALIDATION_ERROR', 'Từ ngày không được lớn hơn đến ngày.');
+    }
+
+    const collected: TransactionDetail[] = [];
+    let cursor = 0;
+    let truncated = false;
+
+    while (collected.length < EXPORT_MAX_ROWS) {
+      const remaining = EXPORT_MAX_ROWS - collected.length;
+      const batchLimit = Math.min(EXPORT_BATCH_SIZE, remaining);
+      const rows = await listTransactionPage(
+        db,
+        {
+          month,
+          fromDate,
+          toDate,
+          walletId,
+          categoryId,
+          type,
+          search,
+          limit: batchLimit + 1,
+        },
+        cursor,
+      );
+
+      const hasMore = rows.length > batchLimit;
+      const pageRows = hasMore ? rows.slice(0, batchLimit) : rows;
+      collected.push(...pageRows);
+
+      if (!hasMore || pageRows.length === 0) {
+        break;
+      }
+
+      if (collected.length >= EXPORT_MAX_ROWS) {
+        truncated = true;
+        break;
+      }
+
+      cursor = pageRows[pageRows.length - 1]!.cursor;
+    }
+
+    const tz = await getTimezone(db);
+    const today = todayInTimezone(tz);
+    const suffix = month
+      ? sanitizeFilenameSegment(month)
+      : fromDate && toDate
+        ? fromDate === toDate
+          ? sanitizeFilenameSegment(fromDate)
+          : `${sanitizeFilenameSegment(fromDate)}_${sanitizeFilenameSegment(toDate)}`
+        : sanitizeFilenameSegment(today);
+
+    const filename = `so-thu-chi-${suffix || 'export'}.csv`;
+    const csv = buildTransactionsCsv(collected);
+
+    return new Response(csv, {
+      status: 200,
+      headers: {
+        'Content-Type': 'text/csv; charset=utf-8',
+        'Content-Disposition': `attachment; filename="${filename}"`,
+        'Cache-Control': 'private, no-store',
+        'X-Export-Count': String(collected.length),
+        ...(truncated ? { 'X-Export-Truncated': '1' } : {}),
+      },
+    });
+  } catch (err) {
+    return handleRouteError(c, err);
+  }
+}
+
+function shiftMonthString(yyyyMm: string, deltaMonths: number): string {
+  const year = Number(yyyyMm.slice(0, 4));
+  const monthIndex = Number(yyyyMm.slice(5, 7)) - 1 + deltaMonths;
+  const targetYear = year + Math.floor(monthIndex / 12);
+  const targetMonth = ((monthIndex % 12) + 12) % 12 + 1;
+  return `${targetYear}-${String(targetMonth).padStart(2, '0')}`;
+}
+
+function calcDeltaPercent(current: number, base: number): number | null {
+  if (base <= 0) return null;
+  return Math.round(((current - base) / base) * 1000) / 10;
+}
+
+export async function handleCompare(c: DashboardContext) {
+  const db = requireDb(c);
+  if (!db) {
+    return c.json<DashboardErrorResponse>({ ok: false, error: 'STORAGE_ERROR' }, 503);
+  }
+
+  try {
+    const tz = await getTimezone(db);
+    const currentMonth = currentMonthInTimezone(tz);
+    const monthAParam = c.req.query('monthA')?.trim();
+    const monthBParam = c.req.query('monthB')?.trim();
+
+    const monthA = monthAParam ? assertMonth(monthAParam, 'Tháng kỳ hiện tại') : currentMonth;
+    const monthB = monthBParam
+      ? assertMonth(monthBParam, 'Tháng kỳ so sánh')
+      : shiftMonthString(monthA, -1);
+
+    const [summaryA, summaryB] = await Promise.all([
+      getPeriodSummary(db, { month: monthA }),
+      getPeriodSummary(db, { month: monthB }),
+    ]);
+
+    const categoryMap = new Map<
+      string,
+      { categoryId: string; categoryName: string; amountA: number; amountB: number }
+    >();
+
+    for (const item of summaryA.byCategory) {
+      if (item.type !== 'EXPENSE') continue;
+      const key = item.categoryId || `name:${item.categoryName}`;
+      const existing = categoryMap.get(key) ?? {
+        categoryId: item.categoryId,
+        categoryName: item.categoryName,
+        amountA: 0,
+        amountB: 0,
+      };
+      existing.amountA += item.total;
+      categoryMap.set(key, existing);
+    }
+
+    for (const item of summaryB.byCategory) {
+      if (item.type !== 'EXPENSE') continue;
+      const key = item.categoryId || `name:${item.categoryName}`;
+      const existing = categoryMap.get(key) ?? {
+        categoryId: item.categoryId,
+        categoryName: item.categoryName,
+        amountA: 0,
+        amountB: 0,
+      };
+      existing.amountB += item.total;
+      categoryMap.set(key, existing);
+    }
+
+    const expenseByCategory: DashboardComparisonCategoryItem[] = Array.from(categoryMap.values())
+      .map((entry) => ({
+        categoryId: entry.categoryId,
+        categoryName: entry.categoryName,
+        amountA: entry.amountA,
+        amountB: entry.amountB,
+        delta: entry.amountA - entry.amountB,
+        deltaPercent: calcDeltaPercent(entry.amountA, entry.amountB),
+      }))
+      .sort((a, b) => Math.max(b.amountA, b.amountB) - Math.max(a.amountA, a.amountB));
+
+    const body: DashboardComparisonResponse = {
+      ok: true,
+      monthA,
+      monthB,
+      summaryA: {
+        totalIncome: summaryA.totalIncome,
+        totalExpense: summaryA.totalExpense,
+        net: summaryA.net,
+        count: summaryA.count,
+        transferCount: summaryA.transferCount,
+      },
+      summaryB: {
+        totalIncome: summaryB.totalIncome,
+        totalExpense: summaryB.totalExpense,
+        net: summaryB.net,
+        count: summaryB.count,
+        transferCount: summaryB.transferCount,
+      },
+      deltas: {
+        incomeDelta: summaryA.totalIncome - summaryB.totalIncome,
+        incomeDeltaPercent: calcDeltaPercent(summaryA.totalIncome, summaryB.totalIncome),
+        expenseDelta: summaryA.totalExpense - summaryB.totalExpense,
+        expenseDeltaPercent: calcDeltaPercent(summaryA.totalExpense, summaryB.totalExpense),
+        netDelta: summaryA.net - summaryB.net,
+        netDeltaPercent: calcDeltaPercent(summaryA.net, summaryB.net),
+      },
+      expenseByCategory,
+    };
+
     return c.json(body);
   } catch (err) {
     return handleRouteError(c, err);

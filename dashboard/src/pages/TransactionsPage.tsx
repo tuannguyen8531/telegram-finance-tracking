@@ -1,6 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowLeftRight, Calendar, ChevronLeft, ChevronRight, Minus, Plus, Search, X } from 'lucide-react';
-import { apiGet, type ApiResult } from '../api';
+import {
+  ArrowLeftRight,
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Minus,
+  Plus,
+  Search,
+  X,
+} from 'lucide-react';
+import { apiDownloadCsv, apiGet, type ApiResult } from '../api';
 import {
   formatDateVi,
   formatDayHeadingVi,
@@ -19,9 +29,12 @@ import type {
   WalletItem,
 } from '../types';
 
-export interface DateRangePreset {
+export interface TransactionFilterPreset {
   fromDate: string;
   toDate: string;
+  month?: string;
+  categoryId?: string;
+  type?: '' | TransactionType;
   nonce: number;
 }
 
@@ -32,7 +45,7 @@ interface TransactionsPageProps {
   currentMonth: string;
   hideAmounts: boolean;
   refreshKey: number;
-  initialDateRange: DateRangePreset | null;
+  initialFilter: TransactionFilterPreset | null;
   onBackToOverview?: () => void;
   onSelectTransaction: (tx: TransactionItem) => void;
   onAuthError: (kind: 'expired' | 'forbidden' | 'unconfigured') => void;
@@ -52,31 +65,37 @@ export function TransactionsPage({
   currentMonth,
   hideAmounts,
   refreshKey,
-  initialDateRange,
+  initialFilter,
   onBackToOverview,
   onSelectTransaction,
   onAuthError,
 }: TransactionsPageProps) {
   const [search, setSearch] = useState('');
-  const [filterMonth, setFilterMonth] = useState('');
-  const [fromDate, setFromDate] = useState(initialDateRange?.fromDate ?? '');
-  const [toDate, setToDate] = useState(initialDateRange?.toDate ?? '');
+  const [filterMonth, setFilterMonth] = useState(initialFilter?.month ?? '');
+  const [fromDate, setFromDate] = useState(initialFilter?.fromDate ?? '');
+  const [toDate, setToDate] = useState(initialFilter?.toDate ?? '');
   const [walletId, setWalletId] = useState('');
-  const [categoryId, setCategoryId] = useState('');
-  const [type, setType] = useState<'' | TransactionType>('');
+  const [categoryId, setCategoryId] = useState(initialFilter?.categoryId ?? '');
+  const [type, setType] = useState<'' | TransactionType>(initialFilter?.type ?? '');
   const [cursor, setCursor] = useState<number>(0);
 
   const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState<TransactionsPageData | null>(null);
 
   useEffect(() => {
-    if (!initialDateRange) return;
-    setFilterMonth('');
-    setFromDate(initialDateRange.fromDate);
-    setToDate(initialDateRange.toDate);
+    if (!initialFilter) return;
+    setSearch('');
+    setWalletId('');
+    setFilterMonth(initialFilter.month ?? '');
+    setFromDate(initialFilter.fromDate);
+    setToDate(initialFilter.toDate);
+    setCategoryId(initialFilter.categoryId ?? '');
+    setType(initialFilter.type ?? '');
     setCursor(0);
-  }, [initialDateRange]);
+  }, [initialFilter]);
 
   const loadPage = useCallback(
     async (targetCursor: number, signal?: AbortSignal) => {
@@ -141,6 +160,50 @@ export function TransactionsPage({
     setCategoryId('');
     setType('');
     setCursor(0);
+  };
+
+  const handleExportCsv = async () => {
+    if (exporting) return;
+    setExporting(true);
+    setExportNotice(null);
+    setError(null);
+
+    const params = new URLSearchParams();
+    if (search.trim()) params.set('search', search.trim());
+    if (fromDate) params.set('fromDate', fromDate);
+    if (toDate) params.set('toDate', toDate);
+    if (walletId) params.set('walletId', walletId);
+    if (categoryId) params.set('categoryId', categoryId);
+    if (type) params.set('type', type);
+
+    const query = params.toString();
+    const url = query ? `/api/transactions/export?${query}` : '/api/transactions/export';
+    const res = await apiDownloadCsv(url);
+    setExporting(false);
+
+    if (!res.ok) {
+      if (res.kind === 'expired' || res.kind === 'forbidden' || res.kind === 'unconfigured') {
+        onAuthError(res.kind);
+        return;
+      }
+      setError(res.message || 'Không thể xuất tệp CSV.');
+      return;
+    }
+
+    const objectUrl = URL.createObjectURL(res.blob);
+    const link = document.createElement('a');
+    link.href = objectUrl;
+    link.download = res.filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(objectUrl);
+
+    if (res.truncated) {
+      setExportNotice(`Đã xuất ${res.count.toLocaleString('vi-VN')} dòng (giới hạn tối đa mỗi lần xuất).`);
+    } else {
+      setExportNotice(`Đã xuất ${res.count.toLocaleString('vi-VN')} giao dịch ra tệp ${res.filename}.`);
+    }
   };
 
   const yesterday = shiftDateIso(today, -1);
@@ -500,7 +563,29 @@ export function TransactionsPage({
               Bỏ lọc
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={() => void handleExportCsv()}
+            disabled={exporting}
+            title="Xuất danh sách giao dịch theo bộ lọc hiện tại ra tệp CSV (giữ nguyên số liệu thật)"
+            className="min-h-10 px-4 rounded-xl border inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            style={{
+              backgroundColor: 'var(--accent-subtle)',
+              borderColor: 'var(--accent-border)',
+              color: 'var(--accent)',
+            }}
+          >
+            <Download className={`w-3.5 h-3.5 ${exporting ? 'animate-pulse' : ''}`} />
+            {exporting ? 'Đang xuất...' : 'Xuất CSV'}
+          </button>
         </div>
+
+        {exportNotice && (
+          <p className="text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+            {exportNotice}
+          </p>
+        )}
       </section>
 
       {/* Section Heading */}

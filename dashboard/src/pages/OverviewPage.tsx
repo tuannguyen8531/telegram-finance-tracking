@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { ArrowLeftRight, Calendar, ChevronLeft, ChevronRight, Minus, Plus, Star } from 'lucide-react';
 import { BudgetCardList } from '../components/BudgetCardList';
+import { PeriodComparisonCard } from '../components/PeriodComparisonCard';
 import {
   formatComparison,
   formatDateVi,
@@ -23,11 +24,14 @@ interface OverviewPageProps {
   currentMonth: string;
   loading: boolean;
   hideAmounts: boolean;
+  refreshKey: number;
   onChangeMonth: (month: string) => void;
   onSelectTransaction: (tx: TransactionItem) => void;
   onSelectDay: (date: string) => void;
+  onSelectCategory: (categoryId: string) => void;
   onViewAllTransactions: () => void;
   onViewWallets: () => void;
+  onAuthError: (kind: 'expired' | 'forbidden' | 'unconfigured') => void;
 }
 
 export function OverviewPage({
@@ -37,11 +41,14 @@ export function OverviewPage({
   currentMonth,
   loading,
   hideAmounts,
+  refreshKey,
   onChangeMonth,
   onSelectTransaction,
   onSelectDay,
+  onSelectCategory,
   onViewAllTransactions,
   onViewWallets,
+  onAuthError,
 }: OverviewPageProps) {
   const monthLabel = formatMonthLabel(data?.month ?? month);
   const activeWallets = (wallets?.items ?? []).filter((w) => !w.isArchived);
@@ -332,8 +339,18 @@ export function OverviewPage({
               hideAmounts={hideAmounts}
               month={data.month}
               onSelectDay={onSelectDay}
+              onSelectCategory={onSelectCategory}
             />
           </Suspense>
+
+          {/* Row 2.5: Period Comparison */}
+          <PeriodComparisonCard
+            month={data.month}
+            hideAmounts={hideAmounts}
+            refreshKey={refreshKey}
+            onSelectCategory={onSelectCategory}
+            onAuthError={onAuthError}
+          />
 
           {/* Row 3: Full-width Recent Activity Feed (matching finance-tracker .recent-panel) */}
           <section

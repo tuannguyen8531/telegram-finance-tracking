@@ -79,6 +79,7 @@ export interface DailyTrendPoint {
 }
 
 export interface CategoryExpense {
+  categoryId: string;
   categoryName: string;
   total: number;
   percent: number;
@@ -138,4 +139,38 @@ export interface BudgetsData {
   month: string;
   currentMonth: string;
   items: BudgetItem[];
+}
+
+export interface PeriodSummaryData {
+  totalIncome: number;
+  totalExpense: number;
+  net: number;
+  count: number;
+  transferCount: number;
+}
+
+export interface ComparisonCategoryItem {
+  categoryId: string;
+  categoryName: string;
+  amountA: number;
+  amountB: number;
+  delta: number;
+  deltaPercent: number | null;
+}
+
+export interface ComparisonData {
+  ok: true;
+  monthA: string;
+  monthB: string;
+  summaryA: PeriodSummaryData;
+  summaryB: PeriodSummaryData;
+  deltas: {
+    incomeDelta: number;
+    incomeDeltaPercent: number | null;
+    expenseDelta: number;
+    expenseDeltaPercent: number | null;
+    netDelta: number;
+    netDeltaPercent: number | null;
+  };
+  expenseByCategory: ComparisonCategoryItem[];
 }
