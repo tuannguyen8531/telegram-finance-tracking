@@ -26,7 +26,6 @@ import { OverviewPage } from './pages/OverviewPage';
 import { type DateRangePreset, TransactionsPage } from './pages/TransactionsPage';
 import { WalletsCategoriesPage } from './pages/WalletsCategoriesPage';
 import type {
-  BudgetsData,
   CategoriesData,
   OverviewData,
   TransactionItem,
@@ -77,7 +76,6 @@ export function App() {
   const [overview, setOverview] = useState<OverviewData | null>(null);
   const [wallets, setWallets] = useState<WalletsData | null>(null);
   const [categories, setCategories] = useState<CategoriesData | null>(null);
-  const [budgets, setBudgets] = useState<BudgetsData | null>(null);
   const [selectedTx, setSelectedTx] = useState<TransactionItem | null>(null);
   const [txDatePreset, setTxDatePreset] = useState<DateRangePreset | null>(null);
 
@@ -107,52 +105,83 @@ export function App() {
     });
   };
 
-  const loadDashboardData = useCallback(
+  const loadOverview = useCallback(
     async (targetMonth: string, signal?: AbortSignal) => {
       setLoading(true);
       setNetworkError(null);
       try {
-        const [ovRes, wRes, cRes, bRes] = await Promise.all([
-          apiGet<OverviewData>(`/api/overview?month=${encodeURIComponent(targetMonth)}`, signal),
-          apiGet<WalletsData>('/api/wallets', signal),
-          apiGet<CategoriesData>('/api/categories', signal),
-          apiGet<BudgetsData>(`/api/budgets?month=${encodeURIComponent(targetMonth)}`, signal),
-        ]);
+        const ovRes = await apiGet<OverviewData>(
+          `/api/overview?month=${encodeURIComponent(targetMonth)}`,
+          signal,
+        );
 
-        const firstFailure = [ovRes, wRes, cRes, bRes].find((r) => !r.ok);
-        if (firstFailure && !firstFailure.ok) {
+        if (!ovRes.ok) {
           if (
-            firstFailure.kind === 'expired' ||
-            firstFailure.kind === 'forbidden' ||
-            firstFailure.kind === 'unconfigured'
+            ovRes.kind === 'expired' ||
+            ovRes.kind === 'forbidden' ||
+            ovRes.kind === 'unconfigured'
           ) {
-            setAuthError(firstFailure.kind);
+            setAuthError(ovRes.kind);
             return;
           }
-          setNetworkError(firstFailure.message || 'Không thể tải dữ liệu sổ thu chi.');
+          setNetworkError(ovRes.message || 'Không thể tải dữ liệu sổ thu chi.');
           return;
         }
 
         setAuthError(null);
-        if (ovRes.ok) setOverview(ovRes.data);
-        if (wRes.ok) setWallets(wRes.data);
-        if (cRes.ok) setCategories(cRes.data);
-        if (bRes.ok) setBudgets(bRes.data);
+        setOverview(ovRes.data);
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') return;
         setNetworkError('Mất kết nối tới máy chủ. Vui lòng thử làm mới.');
       } finally {
-        setLoading(false);
+        if (!signal?.aborted) {
+          setLoading(false);
+        }
       }
     },
     [],
   );
 
+  const loadReferenceData = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const [wRes, cRes] = await Promise.all([
+        apiGet<WalletsData>('/api/wallets', signal),
+        apiGet<CategoriesData>('/api/categories', signal),
+      ]);
+
+      const firstFailure = [wRes, cRes].find((r) => !r.ok);
+      if (firstFailure && !firstFailure.ok) {
+        if (
+          firstFailure.kind === 'expired' ||
+          firstFailure.kind === 'forbidden' ||
+          firstFailure.kind === 'unconfigured'
+        ) {
+          setAuthError(firstFailure.kind);
+          return;
+        }
+        setNetworkError(firstFailure.message || 'Không thể tải danh sách ví và danh mục.');
+        return;
+      }
+
+      if (wRes.ok) setWallets(wRes.data);
+      if (cRes.ok) setCategories(cRes.data);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      setNetworkError('Mất kết nối tới máy chủ. Vui lòng thử làm mới.');
+    }
+  }, []);
+
   useEffect(() => {
     const controller = new AbortController();
-    void loadDashboardData(month, controller.signal);
+    void loadOverview(month, controller.signal);
     return () => controller.abort();
-  }, [loadDashboardData, month, refreshKey]);
+  }, [loadOverview, month, refreshKey]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadReferenceData(controller.signal);
+    return () => controller.abort();
+  }, [loadReferenceData, refreshKey]);
 
   const navigateTab = useCallback((nextTab: NavTab) => {
     setActiveTab(nextTab);
@@ -441,7 +470,20 @@ export function App() {
               )}
 
               {activeTab === 'budgets' && (
-                <BudgetsPage data={budgets} month={month} hideAmounts={hideAmounts} />
+                <BudgetsPage
+                  data={
+                    overview
+                      ? {
+                          ok: true,
+                          month: overview.month,
+                          currentMonth: overview.currentMonth,
+                          items: overview.budgets,
+                        }
+                      : null
+                  }
+                  month={month}
+                  hideAmounts={hideAmounts}
+                />
               )}
             </>
           )}

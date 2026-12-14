@@ -100,7 +100,12 @@ export function extractAccessJwt(request: Request): string | null {
     const name = part.slice(0, idx).trim();
     if (name === 'CF_Authorization') {
       const value = part.slice(idx + 1).trim();
-      return value ? decodeURIComponent(value) : null;
+      if (!value) return null;
+      try {
+        return decodeURIComponent(value);
+      } catch {
+        return null;
+      }
     }
   }
   return null;

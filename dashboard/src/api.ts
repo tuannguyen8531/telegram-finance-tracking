@@ -23,11 +23,14 @@ export async function apiGet<T>(url: string, signal?: AbortSignal): Promise<ApiR
     if (res.status === 403) {
       return { ok: false, kind: 'forbidden' };
     }
-    if (res.status === 503) {
-      return { ok: false, kind: 'unconfigured' };
-    }
 
-    const payload = (await res.json()) as { ok?: boolean; message?: string };
+    const payload = (await res.json()) as { ok?: boolean; error?: string; message?: string };
+    if (res.status === 503) {
+      if (payload.error === 'AUTH_NOT_CONFIGURED') {
+        return { ok: false, kind: 'unconfigured' };
+      }
+      return { ok: false, kind: 'error', message: payload.message };
+    }
     if (res.status === 400) {
       return { ok: false, kind: 'validation', message: payload.message };
     }

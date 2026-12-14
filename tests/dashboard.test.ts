@@ -511,4 +511,18 @@ describe('Dashboard Worker Access & Local D1', () => {
     expect(budgetsBody.items).toHaveLength(1);
     expect(budgetsBody.items[0]?.uiStatus).toBe('within');
   });
+
+  it('returns 401 instead of 500 for malformed percent-encoded CF_Authorization cookie', async () => {
+    const app = createDashboardApp({
+      jwksFetcher: vi.fn(async () => ({ keys: [key1.publicJwk] })),
+    });
+    const res = await app.fetch(
+      new Request('https://finance-dashboard.example.workers.dev/api/health', {
+        headers: { Cookie: 'CF_Authorization=%E0%A4%A' },
+      }),
+      baseEnv(),
+    );
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ ok: false, error: 'UNAUTHORIZED' });
+  });
 });

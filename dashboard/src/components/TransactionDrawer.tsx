@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { ArrowLeftRight, X } from 'lucide-react';
 import {
   formatDateVi,
@@ -18,6 +19,17 @@ export function TransactionDrawer({
   hideAmounts,
   onClose,
 }: TransactionDrawerProps) {
+  useEffect(() => {
+    if (!transaction) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [transaction, onClose]);
+
   if (!transaction) return null;
 
   const amountColor =

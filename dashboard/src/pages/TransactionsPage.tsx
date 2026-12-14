@@ -106,7 +106,9 @@ export function TransactionsPage({
         if (err instanceof DOMException && err.name === 'AbortError') return;
         setError('Mất kết nối khi tải giao dịch.');
       } finally {
-        setLoading(false);
+        if (!signal?.aborted) {
+          setLoading(false);
+        }
       }
     },
     [search, fromDate, toDate, walletId, categoryId, type, onAuthError],
