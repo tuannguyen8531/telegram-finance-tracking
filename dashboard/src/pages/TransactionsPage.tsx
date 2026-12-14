@@ -7,6 +7,7 @@ import {
   formatSignedAmount,
   formatVnd,
   monthDateBounds,
+  openNativePicker,
   shiftDateIso,
   TX_TYPE_LABELS,
 } from '../format';
@@ -220,6 +221,7 @@ export function TransactionsPage({
             {/* Preset pills */}
             <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Phím tắt ngày">
               {[
+                { id: 'all', label: 'Tất cả', onClick: () => applyDateRange('', '') },
                 { id: 'today', label: 'Hôm nay', onClick: () => applyDateRange(today, today) },
                 { id: 'yesterday', label: 'Hôm qua', onClick: () => applyDateRange(yesterday, yesterday) },
                 { id: '7d', label: '7 ngày qua', onClick: () => applyDateRange(sevenDaysStart, today) },
@@ -228,7 +230,6 @@ export function TransactionsPage({
                   label: 'Tháng này',
                   onClick: () => applyDateRange(monthBounds.fromDate, monthBounds.toDate, currentMonth),
                 },
-                { id: 'all', label: 'Tất cả', onClick: () => applyDateRange('', '') },
               ].map((preset) => {
                 const active = activePreset === preset.id;
                 return (
@@ -264,6 +265,7 @@ export function TransactionsPage({
                 <input
                   type="date"
                   value={isSingleDay ? fromDate : ''}
+                  onClick={(e) => openNativePicker(e.currentTarget)}
                   onChange={(e) => {
                     const picked = e.target.value;
                     if (picked) {
@@ -272,7 +274,7 @@ export function TransactionsPage({
                       applyDateRange('', '');
                     }
                   }}
-                  className="min-h-9 rounded-xl border px-3 py-1.5 text-sm tabular-nums"
+                  className="min-h-9 rounded-xl border px-3 py-1.5 text-sm tabular-nums cursor-pointer"
                   style={{
                     backgroundColor: 'var(--bg-card)',
                     borderColor: 'var(--border-subtle)',
@@ -325,6 +327,7 @@ export function TransactionsPage({
             <input
               type="month"
               value={filterMonth}
+              onClick={(e) => openNativePicker(e.currentTarget)}
               onChange={(e) => {
                 const val = e.target.value;
                 if (/^\d{4}-\d{2}$/.test(val)) {
@@ -334,7 +337,7 @@ export function TransactionsPage({
                   applyDateRange('', '', '');
                 }
               }}
-              className="w-full min-h-10 rounded-xl border px-3 py-2 text-sm tabular-nums"
+              className="w-full min-h-10 rounded-xl border px-3 py-2 text-sm tabular-nums cursor-pointer"
               style={{
                 backgroundColor: 'var(--bg-elevated)',
                 borderColor: 'var(--border-subtle)',
@@ -348,12 +351,13 @@ export function TransactionsPage({
             <input
               type="date"
               value={fromDate}
+              onClick={(e) => openNativePicker(e.currentTarget)}
               onChange={(e) => {
                 setFilterMonth('');
                 setFromDate(e.target.value);
                 setCursor(0);
               }}
-              className="w-full min-h-10 rounded-xl border px-3 py-2 text-sm tabular-nums"
+              className="w-full min-h-10 rounded-xl border px-3 py-2 text-sm tabular-nums cursor-pointer"
               style={{
                 backgroundColor: 'var(--bg-elevated)',
                 borderColor: 'var(--border-subtle)',
@@ -367,12 +371,13 @@ export function TransactionsPage({
             <input
               type="date"
               value={toDate}
+              onClick={(e) => openNativePicker(e.currentTarget)}
               onChange={(e) => {
                 setFilterMonth('');
                 setToDate(e.target.value);
                 setCursor(0);
               }}
-              className="w-full min-h-10 rounded-xl border px-3 py-2 text-sm tabular-nums"
+              className="w-full min-h-10 rounded-xl border px-3 py-2 text-sm tabular-nums cursor-pointer"
               style={{
                 backgroundColor: 'var(--bg-elevated)',
                 borderColor: 'var(--border-subtle)',

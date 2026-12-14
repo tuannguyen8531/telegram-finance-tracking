@@ -165,6 +165,7 @@ export default function OverviewCharts({
                   width={56}
                 />
                 <Tooltip
+                  cursor={{ fill: 'var(--accent)', fillOpacity: 0.08 }}
                   contentStyle={{
                     backgroundColor: 'var(--bg-card)',
                     borderColor: 'var(--border-subtle)',
@@ -215,6 +216,7 @@ export default function OverviewCharts({
                   width={56}
                 />
                 <Tooltip
+                  cursor={{ stroke: 'var(--border-subtle)', strokeDasharray: '3 3' }}
                   contentStyle={{
                     backgroundColor: 'var(--bg-card)',
                     borderColor: 'var(--border-subtle)',
@@ -313,70 +315,55 @@ export default function OverviewCharts({
             Chưa có khoản chi nào trong tháng này.
           </div>
         ) : (
-          <div className="space-y-3">
-            <div className="h-44 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart
-                  data={topCategories}
-                  layout="vertical"
-                  margin={{ top: 0, right: 12, left: 0, bottom: 0 }}
-                >
-                  <CartesianGrid stroke="var(--border-subtle)" strokeDasharray="3 3" horizontal={false} />
-                  <XAxis
-                    type="number"
-                    tickFormatter={(v: number) => formatAxisVnd(v, hideAmounts)}
-                    tick={{ fill: 'var(--text-secondary)', fontSize: 11 }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    type="category"
-                    dataKey="categoryName"
-                    width={96}
-                    tick={{ fill: 'var(--text-primary)', fontSize: 12 }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: 'var(--bg-card)',
-                      borderColor: 'var(--border-subtle)',
-                      borderRadius: '8px',
-                      fontSize: '12px',
-                      color: 'var(--text-primary)',
-                    }}
-                    formatter={(value, _name, item) => {
-                      const pct = (item?.payload as CategoryExpense | undefined)?.percent ?? 0;
-                      return [
-                        `${formatVnd(Number(value ?? 0), hideAmounts)} (${hideAmounts ? '••%' : `${pct}%`})`,
-                        'Chi tiêu',
-                      ];
-                    }}
-                  />
-                  <Bar
-                    dataKey="total"
-                    fill="var(--accent)"
-                    radius={[0, 4, 4, 0]}
-                    barSize={14}
-                    isAnimationActive={false}
-                  />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-
-            <ul className="space-y-1.5 pt-2 border-t text-xs" style={{ borderColor: 'var(--border-subtle)' }}>
-              {topCategories.map((cat) => (
-                <li key={cat.categoryName} className="flex items-center justify-between gap-2">
-                  <span className="truncate">{cat.categoryName}</span>
-                  <span className="tabular-nums shrink-0 font-medium">
-                    {formatVnd(cat.total, hideAmounts)}{' '}
-                    <span style={{ color: 'var(--text-secondary)' }}>
-                      ({hideAmounts ? '••%' : `${cat.percent}%`})
-                    </span>
-                  </span>
-                </li>
-              ))}
-            </ul>
+          <div className="flex-1 min-h-[260px] w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart
+                data={topCategories}
+                layout="vertical"
+                margin={{ top: 0, right: 12, left: 0, bottom: 0 }}
+              >
+                <CartesianGrid stroke="var(--border-subtle)" strokeDasharray="3 3" horizontal={false} />
+                <XAxis
+                  type="number"
+                  tickFormatter={(v: number) => formatAxisVnd(v, hideAmounts)}
+                  tick={{ fill: 'var(--text-secondary)', fontSize: 11 }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <YAxis
+                  type="category"
+                  dataKey="categoryName"
+                  width={96}
+                  tick={{ fill: 'var(--text-primary)', fontSize: 12 }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <Tooltip
+                  cursor={{ fill: 'var(--accent)', fillOpacity: 0.08 }}
+                  contentStyle={{
+                    backgroundColor: 'var(--bg-card)',
+                    borderColor: 'var(--border-subtle)',
+                    borderRadius: '8px',
+                    fontSize: '12px',
+                    color: 'var(--text-primary)',
+                  }}
+                  formatter={(value, _name, item) => {
+                    const pct = (item?.payload as CategoryExpense | undefined)?.percent ?? 0;
+                    return [
+                      `${formatVnd(Number(value ?? 0), hideAmounts)} (${hideAmounts ? '••%' : `${pct}%`})`,
+                      'Chi tiêu',
+                    ];
+                  }}
+                />
+                <Bar
+                  dataKey="total"
+                  fill="var(--accent)"
+                  radius={[0, 4, 4, 0]}
+                  barSize={16}
+                  isAnimationActive={false}
+                />
+              </BarChart>
+            </ResponsiveContainer>
           </div>
         )}
       </section>

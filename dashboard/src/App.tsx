@@ -18,6 +18,7 @@ import {
   defaultCurrentMonth,
   defaultTodayIso,
   formatDateVi,
+  formatLunarDateVi,
   formatTimestampVi,
 } from './format';
 import { BudgetsPage } from './pages/BudgetsPage';
@@ -258,17 +259,18 @@ export function App() {
 
   return (
     <div className="min-h-screen">
-      <div className="max-w-[1560px] mx-auto px-3 sm:px-5 pt-3.5 pb-24 md:pb-16">
-        {/* Tier 1 & 2: Sticky Studio Header Shell (Topbar + Centered Subnav Pill) */}
-        <header className="sticky top-0 z-30 pt-1 pb-2 mb-5 space-y-2.5" style={{ backgroundColor: 'var(--bg-page)' }}>
+      <div className="max-w-[1560px] mx-auto px-3 sm:px-5 pb-24 md:pb-16">
+        {/* Tier 1 & 2: Fixed-position Sticky Header Shell (Zero vertical shift on scroll) */}
+        <header className="sticky top-0 z-30 mb-5 pointer-events-none">
           {/* Tier 1: Command Topbar */}
-          <div
-            className="rounded-2xl border px-3.5 sm:px-5 py-2.5 flex items-center justify-between gap-3"
-            style={{
-              backgroundColor: 'var(--bg-card)',
-              borderColor: 'var(--border-subtle)',
-            }}
-          >
+          <div className="pt-3.5 pointer-events-auto" style={{ backgroundColor: 'var(--bg-page)' }}>
+            <div
+              className="rounded-2xl border px-3.5 sm:px-5 py-2.5 flex items-center justify-between gap-3"
+              style={{
+                backgroundColor: 'var(--bg-card)',
+                borderColor: 'var(--border-subtle)',
+              }}
+            >
             {/* Left: Brand */}
             <div className="flex items-center gap-3 min-w-0">
               <div
@@ -285,17 +287,7 @@ export function App() {
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <span className="text-sm sm:text-base font-bold tracking-tight truncate">
-                    SỔ THU CHI
-                  </span>
-                  <span
-                    className="hidden sm:inline-flex text-[10px] font-bold tracking-wider uppercase px-2 py-0.5 rounded-full"
-                    style={{
-                      backgroundColor: 'var(--accent-subtle)',
-                      color: 'var(--accent)',
-                      border: '1px solid var(--accent-border)',
-                    }}
-                  >
-                    CHỈ ĐỌC
+                    Finance Tracker
                   </span>
                 </div>
                 <p className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }}>
@@ -304,9 +296,10 @@ export function App() {
               </div>
             </div>
 
-            {/* Center: Date & Updated Dock (Desktop) */}
+            {/* Center: Solar & Lunar Date Dock (Desktop) */}
             <div
               className="hidden lg:inline-flex items-center gap-2.5 px-4 py-1.5 rounded-full border text-xs tabular-nums"
+              title={overview ? `Cập nhật lúc ${formatTimestampVi(overview.updatedAt)}` : 'Đang đồng bộ...'}
               style={{
                 backgroundColor: 'var(--bg-elevated)',
                 borderColor: 'var(--border-subtle)',
@@ -316,20 +309,22 @@ export function App() {
               <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>
                 {formatDateVi(currentLedgerToday)}
               </span>
-              <span aria-hidden="true">·</span>
-              <span>
-                {overview ? `Cập nhật ${formatTimestampVi(overview.updatedAt)}` : 'Đang đồng bộ...'}
-              </span>
+              {formatLunarDateVi(currentLedgerToday) && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>{formatLunarDateVi(currentLedgerToday)}</span>
+                </>
+              )}
             </div>
 
-            {/* Right: Privacy, Theme, Refresh */}
+            {/* Right: Privacy, Theme, Refresh (icon-only with hover tooltips) */}
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               <button
                 type="button"
                 onClick={togglePrivacy}
                 aria-label={hideAmounts ? 'Hiện số tiền' : 'Ẩn số tiền'}
                 title={hideAmounts ? 'Hiện số tiền' : 'Ẩn số tiền'}
-                className="min-w-10 min-h-10 sm:min-h-9 px-2.5 rounded-xl border flex items-center justify-center gap-1.5 text-xs font-medium cursor-pointer"
+                className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl border flex items-center justify-center cursor-pointer transition-opacity hover:opacity-85"
                 style={{
                   backgroundColor: hideAmounts ? 'var(--accent-subtle)' : 'var(--bg-elevated)',
                   borderColor: hideAmounts ? 'var(--accent-border)' : 'var(--border-subtle)',
@@ -337,7 +332,6 @@ export function App() {
                 }}
               >
                 {hideAmounts ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                <span className="hidden sm:inline">{hideAmounts ? 'Đang ẩn' : 'Ẩn tiền'}</span>
               </button>
 
               <button
@@ -345,7 +339,7 @@ export function App() {
                 onClick={toggleTheme}
                 aria-label={isDark ? 'Chuyển chế độ sáng' : 'Chuyển chế độ tối'}
                 title={isDark ? 'Chuyển chế độ sáng' : 'Chuyển chế độ tối'}
-                className="min-w-10 min-h-10 sm:min-w-9 sm:min-h-9 rounded-xl border flex items-center justify-center cursor-pointer"
+                className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl border flex items-center justify-center cursor-pointer transition-opacity hover:opacity-85"
                 style={{
                   backgroundColor: 'var(--bg-elevated)',
                   borderColor: 'var(--border-subtle)',
@@ -358,28 +352,29 @@ export function App() {
               <button
                 type="button"
                 onClick={handleRefresh}
+                disabled={loading}
                 aria-label="Tải lại số liệu"
                 title="Tải lại số liệu"
-                className="min-w-10 min-h-10 sm:min-h-9 px-3 rounded-xl border flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer"
+                className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl border flex items-center justify-center cursor-pointer transition-opacity hover:opacity-85 disabled:opacity-50 disabled:cursor-not-allowed"
                 style={{
                   backgroundColor: 'var(--bg-elevated)',
                   borderColor: 'var(--border-subtle)',
-                  color: 'var(--text-primary)',
+                  color: 'var(--text-secondary)',
                 }}
               >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">{loading ? 'Đang tải...' : 'Tải lại'}</span>
+                <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
               </button>
             </div>
           </div>
+          </div>
 
-          {/* Tier 2: Centered Floating Sub-Nav Pill (Desktop & Tablet) */}
+          {/* Tier 2: Centered Floating Sub-Nav Pill (transparent sides, width fits pill) */}
           <nav
             aria-label="Điều hướng chính"
-            className="hidden md:flex items-center justify-center"
+            className="hidden md:flex items-center justify-center mt-2.5 pointer-events-none"
           >
             <div
-              className="inline-flex items-center gap-1 p-1.5 rounded-full border"
+              className="inline-flex w-fit items-center gap-1 p-1.5 rounded-full border pointer-events-auto shadow-sm"
               style={{
                 backgroundColor: 'var(--bg-card)',
                 borderColor: 'var(--border-subtle)',

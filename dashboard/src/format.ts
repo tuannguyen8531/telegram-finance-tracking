@@ -38,6 +38,44 @@ export function formatDateVi(yyyyMmDd: string): string {
   return `${day}/${month}/${year}`;
 }
 
+const LUNAR_CAN = ['Giáp', 'Ất', 'Bính', 'Đinh', 'Mậu', 'Kỷ', 'Canh', 'Tân', 'Nhâm', 'Quý'] as const;
+const LUNAR_CHI = ['Tý', 'Sửu', 'Dần', 'Mão', 'Thìn', 'Tỵ', 'Ngọ', 'Mùi', 'Thân', 'Dậu', 'Tuất', 'Hợi'] as const;
+
+export function formatLunarDateVi(yyyyMmDd: string): string {
+  try {
+    const parts = new Intl.DateTimeFormat('en-u-ca-chinese', {
+      timeZone: 'Asia/Ho_Chi_Minh',
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+    }).formatToParts(new Date(`${yyyyMmDd}T12:00:00+07:00`));
+    const rawDay = parts.find((p) => p.type === 'day')?.value ?? '';
+    const rawMonth = parts.find((p) => p.type === 'month')?.value ?? '';
+    const rawYear =
+      parts.find((p) => (p.type as string) === 'relatedYear' || p.type === 'year')?.value ?? '';
+    if (!rawDay || !rawMonth) return '';
+    const isLeap = rawMonth.endsWith('bis');
+    const monthNum = rawMonth.replace(/bis$/, '').padStart(2, '0');
+    const dayNum = rawDay.padStart(2, '0');
+    const yearNum = Number(rawYear);
+    const canChi =
+      Number.isInteger(yearNum) && yearNum > 0
+        ? ` ${LUNAR_CAN[(yearNum + 6) % 10]} ${LUNAR_CHI[(yearNum + 8) % 12]}`
+        : '';
+    return `${dayNum}/${monthNum}${isLeap ? ' nhuận' : ''}${canChi}`;
+  } catch {
+    return '';
+  }
+}
+
+export function openNativePicker(input: HTMLInputElement): void {
+  try {
+    input.showPicker?.();
+  } catch {
+    // Ignore when browser blocks programmatic showPicker
+  }
+}
+
 export function formatShortDayVi(yyyyMmDd: string): string {
   const [, month, day] = yyyyMmDd.split('-');
   if (!month || !day) return yyyyMmDd;

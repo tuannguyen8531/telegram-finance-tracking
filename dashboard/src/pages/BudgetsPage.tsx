@@ -1,5 +1,5 @@
 import { Calendar, ChevronLeft, ChevronRight } from 'lucide-react';
-import { budgetMeta, formatMonthLabel, formatVnd, shiftMonth } from '../format';
+import { budgetMeta, formatMonthLabel, formatVnd, openNativePicker, shiftMonth } from '../format';
 import type { BudgetsData } from '../types';
 
 interface BudgetsPageProps {
@@ -35,12 +35,13 @@ export function BudgetsPage({
             <input
               type="month"
               value={month}
+              onClick={(e) => openNativePicker(e.currentTarget)}
               onChange={(e) => {
                 if (/^\d{4}-\d{2}$/.test(e.target.value)) {
                   onChangeMonth(e.target.value);
                 }
               }}
-              className="rounded-xl border px-3 py-1.5 text-sm font-medium normal-case tracking-normal tabular-nums"
+              className="rounded-xl border px-3 py-1.5 text-sm font-medium normal-case tracking-normal tabular-nums cursor-pointer"
               style={{
                 backgroundColor: 'var(--bg-elevated)',
                 borderColor: 'var(--border-subtle)',
