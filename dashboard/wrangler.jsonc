@@ -15,16 +15,12 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api", "/api/*"]
   },
-  "env": {
-    "local": {
-      "d1_databases": [
-        {
-          "binding": "DB",
-          "database_name": "telegram-finance-tracking-db",
-          "database_id": "4f06eddd-134b-4075-a610-4c543a672e31",
-          "migrations_dir": "../migrations"
-        }
-      ]
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "telegram-finance-tracking-db",
+      "database_id": "4f06eddd-134b-4075-a610-4c543a672e31",
+      "migrations_dir": "../migrations"
     }
-  }
+  ]
 }

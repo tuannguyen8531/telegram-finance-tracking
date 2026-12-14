@@ -1,7 +1,7 @@
 import { AppError } from '../errors';
 import type { Category, Transaction, TransactionDetail, TransactionType, Wallet } from '../types';
 import { newId } from '../utils/crypto';
-import { nowIso, todayInTimezone } from '../utils/datetime';
+import { nowIso, shiftDays, todayInTimezone } from '../utils/datetime';
 import {
   assertCalendarDate,
   assertMonth,
@@ -435,8 +435,8 @@ async function queryTransactions(db: D1Database, filter?: ListTransactionsFilter
   }
   if (filter?.month) {
     assertMonth(filter.month, 'Tháng lọc');
-    conditions.push('substr(t.date, 1, 7) = ?');
-    bindings.push(filter.month);
+    conditions.push('t.date BETWEEN ? AND ?');
+    bindings.push(`${filter.month}-01`, `${filter.month}-31`);
   }
   if (filter?.fromDate) {
     assertCalendarDate(filter.fromDate, 'Từ ngày');
@@ -626,8 +626,8 @@ export async function getPeriodSummary(
   }
   if (filter.month) {
     assertMonth(filter.month, 'Tháng thống kê');
-    conditions.push('substr(t.date, 1, 7) = ?');
-    bindings.push(filter.month);
+    conditions.push('t.date BETWEEN ? AND ?');
+    bindings.push(`${filter.month}-01`, `${filter.month}-31`);
   }
   if (filter.year) {
     if (!/^\d{4}$/.test(filter.year)) {
@@ -693,4 +693,134 @@ export async function getPeriodSummary(
     transferCount,
     byCategory,
   };
+}
+
+export interface MonthlyTrendPoint {
+  month: string;
+  income: number;
+  expense: number;
+  net: number;
+  hasData: boolean;
+}
+
+function shiftMonth(yyyyMm: string, deltaMonths: number): string {
+  const year = Number(yyyyMm.slice(0, 4));
+  const monthIndex = Number(yyyyMm.slice(5, 7)) - 1 + deltaMonths;
+  const targetYear = year + Math.floor(monthIndex / 12);
+  const targetMonth = ((monthIndex % 12) + 12) % 12 + 1;
+  return `${targetYear}-${String(targetMonth).padStart(2, '0')}`;
+}
+
+export async function getMonthlyTrend(
+  db: D1Database,
+  endMonth: string,
+  months = 6,
+): Promise<MonthlyTrendPoint[]> {
+  assertMonth(endMonth, 'Tháng kết thúc');
+  const count = Math.min(Math.max(1, Math.trunc(months)), 24);
+  const monthKeys: string[] = [];
+  for (let i = count - 1; i >= 0; i--) {
+    monthKeys.push(shiftMonth(endMonth, -i));
+  }
+  const startMonth = monthKeys[0]!;
+
+  const { results } = await db
+    .prepare(
+      `SELECT
+         substr(t.date, 1, 7) AS month,
+         t.type AS type,
+         SUM(t.amount) AS total,
+         COUNT(*) AS cnt
+       FROM transactions t
+       WHERE t.deleted_at IS NULL
+         AND t.type IN ('INCOME', 'EXPENSE')
+         AND t.date BETWEEN ? AND ?
+       GROUP BY substr(t.date, 1, 7), t.type`,
+    )
+    .bind(`${startMonth}-01`, `${endMonth}-31`)
+    .all<{ month: string; type: 'INCOME' | 'EXPENSE'; total: number; cnt: number }>();
+
+  const byMonth = new Map<string, { income: number; expense: number; hasData: boolean }>();
+  for (const key of monthKeys) {
+    byMonth.set(key, { income: 0, expense: 0, hasData: false });
+  }
+  for (const row of results) {
+    const entry = byMonth.get(row.month);
+    if (!entry) continue;
+    entry.hasData = true;
+    if (row.type === 'INCOME') entry.income = row.total;
+    if (row.type === 'EXPENSE') entry.expense = row.total;
+  }
+
+  return monthKeys.map((month) => {
+    const entry = byMonth.get(month)!;
+    return {
+      month,
+      income: entry.income,
+      expense: entry.expense,
+      net: entry.income - entry.expense,
+      hasData: entry.hasData,
+    };
+  });
+}
+
+export interface DailyTrendPoint {
+  date: string;
+  income: number;
+  expense: number;
+  net: number;
+  count: number;
+}
+
+export async function getDailyTrend(
+  db: D1Database,
+  endDate: string,
+  days = 7,
+): Promise<DailyTrendPoint[]> {
+  assertCalendarDate(endDate, 'Ngày kết thúc');
+  const count = Math.min(Math.max(1, Math.trunc(days)), 31);
+  const dateKeys: string[] = [];
+  for (let i = count - 1; i >= 0; i--) {
+    dateKeys.push(shiftDays(endDate, -i));
+  }
+  const startDate = dateKeys[0]!;
+
+  const { results } = await db
+    .prepare(
+      `SELECT
+         t.date AS date,
+         t.type AS type,
+         SUM(t.amount) AS total,
+         COUNT(*) AS cnt
+       FROM transactions t
+       WHERE t.deleted_at IS NULL
+         AND t.type IN ('INCOME', 'EXPENSE')
+         AND t.date BETWEEN ? AND ?
+       GROUP BY t.date, t.type`,
+    )
+    .bind(startDate, endDate)
+    .all<{ date: string; type: 'INCOME' | 'EXPENSE'; total: number; cnt: number }>();
+
+  const byDate = new Map<string, { income: number; expense: number; count: number }>();
+  for (const key of dateKeys) {
+    byDate.set(key, { income: 0, expense: 0, count: 0 });
+  }
+  for (const row of results) {
+    const entry = byDate.get(row.date);
+    if (!entry) continue;
+    entry.count += row.cnt;
+    if (row.type === 'INCOME') entry.income = row.total;
+    if (row.type === 'EXPENSE') entry.expense = row.total;
+  }
+
+  return dateKeys.map((date) => {
+    const entry = byDate.get(date)!;
+    return {
+      date,
+      income: entry.income,
+      expense: entry.expense,
+      net: entry.income - entry.expense,
+      count: entry.count,
+    };
+  });
 }

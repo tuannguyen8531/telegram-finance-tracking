@@ -1,6 +1,14 @@
 import { Hono, type MiddlewareHandler } from 'hono';
 import { verifySchemaVersion } from '../../src/db/settings';
 import { type AccessAuthOptions, verifyAccessRequest } from './auth';
+import {
+  handleBudgets,
+  handleCategories,
+  handleOverview,
+  handleTransactionDetail,
+  handleTransactionsList,
+  handleWallets,
+} from './routes';
 import type {
   AccessIdentity,
   DashboardEnv,
@@ -85,6 +93,13 @@ export function createDashboardApp(authOptions?: AccessAuthOptions) {
     };
     return c.json(body);
   });
+
+  app.get('/api/overview', handleOverview);
+  app.get('/api/transactions', handleTransactionsList);
+  app.get('/api/transactions/:id', handleTransactionDetail);
+  app.get('/api/wallets', handleWallets);
+  app.get('/api/categories', handleCategories);
+  app.get('/api/budgets', handleBudgets);
 
   app.all('/api', (c) => {
     c.header('Cache-Control', 'private, no-store');

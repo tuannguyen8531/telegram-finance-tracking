@@ -82,7 +82,7 @@ Giữ bốn mục điều hướng **Tổng quan**, **Giao dịch**, **Ví & Dan
 | 1024–1279px | Thanh bên nhỏ, lưới linh hoạt. Chuyển bốn thẻ sang 2 × 2 nếu số tiền dài. |
 | Từ 1280px | Thanh bên trái khoảng 220px, có nút đổi giao diện và mốc cập nhật. Nội dung dùng lưới 12 cột. |
 
-Trên màn hình rộng, hàng đầu hiển thị bốn thẻ chỉ số. Hàng hai chia 7/5 cho biểu đồ đường thu chi 6 tháng kết thúc ở tháng đã chọn và biểu đồ thanh ngang chi theo danh mục, xếp giảm dần kèm số tiền và tỷ trọng. Hàng ba chia 5/7 cho tiến độ ngân sách và giao dịch gần nhất trong kỳ. Chọn giao dịch để mở bảng chi tiết bên phải.
+Trên màn hình rộng, hàng đầu hiển thị bốn thẻ chỉ số. Hàng hai chia 7/5 cho biểu đồ xu hướng thu chi (chuyển nhanh giữa **7 ngày gần nhất** để bấm xem chi tiết từng ngày và **6 tháng** kết thúc ở tháng đã chọn) và biểu đồ thanh ngang chi theo danh mục, xếp giảm dần kèm số tiền và tỷ trọng. Hàng ba chia 5/7 cho tiến độ ngân sách và giao dịch gần nhất trong kỳ. Chọn giao dịch để mở bảng chi tiết bên phải.
 
 #### Kỳ báo cáo và quyền riêng tư
 
@@ -107,11 +107,11 @@ Thanh tiến độ dừng ở 100%. Nhãn vẫn hiển thị tỷ lệ thực t�
 
 ### P0 — Dựng nền tảng và khóa truy cập
 
-- [ ] Tạo nhánh `feat/phase-3-web-dashboard` từ phiên bản đã tích hợp Phase 2.5. Thiết lập `npm run dev:dashboard`, `build:dashboard`, `test:dashboard` và `deploy:dashboard`. Tất cả lệnh Dashboard chỉ định rõ cấu hình riêng.
-- [ ] Dùng D1 cục bộ với migration hiện có và dữ liệu giả. Xác thực thử chỉ tồn tại trong môi trường test. Thiếu cấu hình xác thực khi chạy thật phải từ chối truy cập trước khi đọc DB.
-- [ ] Deploy khung không có binding D1 thật lên `finance-dashboard.<subdomain>.workers.dev`. Đặt tường minh `"preview_urls": false`, `compatibility_date` mới và bật `observability.enabled` cùng `observability.traces.enabled` trong `dashboard/wrangler.jsonc`. Bật [Cloudflare Access riêng cho Worker này](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/), chỉ cho phép email chủ sổ qua OTP hoặc Google. Giữ nguyên khả năng Telegram gọi webhook.
-- [ ] Mọi API [xác minh JWT của Access](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/) gồm chữ ký (cache JWKS trong bộ nhớ isolate), issuer, audience, thời hạn và danh tính cho phép. Không tin riêng header email. Không ghi token, nội dung giao dịch hoặc tham số tìm kiếm vào log. Trả `Cache-Control: private, no-store` cho dữ liệu tài chính.
-- [ ] Kiểm tra trình duyệt ẩn danh, tài khoản ngoài danh sách, JWT sai hoặc hết hạn, gọi API trực tiếp và URL preview. Chỉ gắn D1 production sau khi các kiểm tra truy cập đạt.
+- [x] Tạo nhánh `feat/phase-3-web-dashboard` từ phiên bản đã tích hợp Phase 2.5. Thiết lập `npm run dev:dashboard`, `build:dashboard`, `test:dashboard` và `deploy:dashboard`. Tất cả lệnh Dashboard chỉ định rõ cấu hình riêng.
+- [x] Dùng D1 cục bộ với migration hiện có và dữ liệu giả. Xác thực thử chỉ tồn tại trong môi trường test. Thiếu cấu hình xác thực khi chạy thật phải từ chối truy cập trước khi đọc DB.
+- [x] Deploy khung không có binding D1 thật lên `finance-dashboard.<subdomain>.workers.dev`. Đặt tường minh `"preview_urls": false`, `compatibility_date` mới và bật `observability.enabled` cùng `observability.traces.enabled` trong `dashboard/wrangler.jsonc`. Bật [Cloudflare Access riêng cho Worker này](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/), chỉ cho phép email chủ sổ qua OTP hoặc Google. Giữ nguyên khả năng Telegram gọi webhook.
+- [x] Mọi API [xác minh JWT của Access](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/) gồm chữ ký (cache JWKS trong bộ nhớ isolate), issuer, audience, thời hạn và danh tính cho phép. Không tin riêng header email. Không ghi token, nội dung giao dịch hoặc tham số tìm kiếm vào log. Trả `Cache-Control: private, no-store` cho dữ liệu tài chính.
+- [x] Kiểm tra trình duyệt ẩn danh, tài khoản ngoài danh sách, JWT sai hoặc hết hạn, gọi API trực tiếp và URL preview. Chỉ gắn D1 production sau khi các kiểm tra truy cập đạt.
 
 **Nghiệm thu** — Chủ sổ mở được trang qua Access. Người khác không xem được dữ liệu. Deploy Dashboard không đổi URL, secrets, lịch cron hay phiên bản Worker Bot.
 
@@ -119,8 +119,8 @@ Thanh tiến độ dừng ở 100%. Nhãn vẫn hiển thị tỷ lệ thực t�
 
 | Trang | Nội dung và hành vi | API dự kiến |
 |---|---|---|
-| Tổng quan | Chọn tháng, xem tổng số dư hiện tại, thu, chi, chênh lệch trong kỳ, xu hướng 6 tháng và giao dịch gần nhất | `GET /api/overview?month=YYYY-MM` |
-| Giao dịch | Tìm theo ghi chú, khoảng ngày, ví, danh mục và loại. Mở chi tiết, phân trang 25 dòng, tối đa 100 | `GET /api/transactions`, `GET /api/transactions/:id` |
+| Tổng quan | Chọn tháng, xem tổng số dư hiện tại, thu, chi, chênh lệch trong kỳ, xu hướng 7 ngày qua / 6 tháng và giao dịch gần nhất | `GET /api/overview?month=YYYY-MM` |
+| Giao dịch | Lọc nhanh (Hôm nay, Hôm qua, 7 ngày qua, Tháng này, lùi/tiến từng ngày), tìm theo ghi chú, khoảng ngày, ví, danh mục và loại; gom nhóm kèm tổng theo ngày, mở chi tiết, phân trang 25 dòng, tối đa 100 | `GET /api/transactions`, `GET /api/transactions/:id` |
 | Ví và danh mục | Số dư từng ví, danh mục thu chi và bộ lọc | `GET /api/wallets`, `GET /api/categories` |
 | Ngân sách | Đã dùng, còn lại, đạt hoặc vượt hạn mức tháng | `GET /api/budgets?month=YYYY-MM` |
 

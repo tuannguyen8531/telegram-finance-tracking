@@ -1,42 +1,57 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   ArrowLeftRight,
+  ChevronLeft,
+  ChevronRight,
   Eye,
   EyeOff,
   LayoutDashboard,
   Moon,
   PiggyBank,
   RefreshCw,
-  ShieldCheck,
   Sun,
   Wallet,
 } from 'lucide-react';
+import { apiGet } from './api';
+import { TransactionDrawer } from './components/TransactionDrawer';
+import {
+  defaultCurrentMonth,
+  defaultTodayIso,
+  formatMonthLabel,
+  formatTimestampVi,
+  shiftMonth,
+} from './format';
+import { BudgetsPage } from './pages/BudgetsPage';
+import { OverviewPage } from './pages/OverviewPage';
+import { type DateRangePreset, TransactionsPage } from './pages/TransactionsPage';
+import { WalletsCategoriesPage } from './pages/WalletsCategoriesPage';
+import type {
+  BudgetsData,
+  CategoriesData,
+  OverviewData,
+  TransactionItem,
+  WalletsData,
+} from './types';
 
 type NavTab = 'overview' | 'transactions' | 'wallets' | 'budgets';
+type AuthErrorKind = 'expired' | 'forbidden' | 'unconfigured' | null;
 
-interface SessionData {
-  ok: true;
-  authenticated: true;
-  email: string;
-  mode: 'read-only';
-  dbBound: boolean;
-  schemaVersion: number | null;
+const NAV_ITEMS: Array<{ id: NavTab; path: string; label: string; icon: typeof LayoutDashboard }> = [
+  { id: 'overview', path: '/', label: 'Tổng quan', icon: LayoutDashboard },
+  { id: 'transactions', path: '/transactions', label: 'Giao dịch', icon: ArrowLeftRight },
+  { id: 'wallets', path: '/wallets', label: 'Ví & Danh mục', icon: Wallet },
+  { id: 'budgets', path: '/budgets', label: 'Ngân sách', icon: PiggyBank },
+];
+
+function tabFromPathname(pathname: string): NavTab {
+  const clean = pathname.replace(/\/+$/, '') || '/';
+  const match = NAV_ITEMS.find((item) => item.path === clean);
+  return match ? match.id : 'overview';
 }
 
-type SessionState =
-  | { status: 'loading' }
-  | { status: 'ready'; data: SessionData; updatedAt: string }
-  | { status: 'expired' }
-  | { status: 'forbidden' }
-  | { status: 'unconfigured' }
-  | { status: 'error' };
-
-const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: typeof LayoutDashboard }> = [
-  { id: 'overview', label: 'Tổng quan', icon: LayoutDashboard },
-  { id: 'transactions', label: 'Giao dịch', icon: ArrowLeftRight },
-  { id: 'wallets', label: 'Ví & Danh mục', icon: Wallet },
-  { id: 'budgets', label: 'Ngân sách', icon: PiggyBank },
-];
+function pathFromTab(tab: NavTab): string {
+  return NAV_ITEMS.find((item) => item.id === tab)?.path ?? '/';
+}
 
 function readInitialDark(): boolean {
   return typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
@@ -47,10 +62,24 @@ function readInitialHideAmounts(): boolean {
 }
 
 export function App() {
-  const [activeTab, setActiveTab] = useState<NavTab>('overview');
+  const [activeTab, setActiveTab] = useState<NavTab>(() =>
+    typeof window !== 'undefined' ? tabFromPathname(window.location.pathname) : 'overview',
+  );
+  const [month, setMonth] = useState<string>(defaultCurrentMonth);
   const [isDark, setIsDark] = useState<boolean>(readInitialDark);
   const [hideAmounts, setHideAmounts] = useState<boolean>(readInitialHideAmounts);
-  const [session, setSession] = useState<SessionState>({ status: 'loading' });
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  const [loading, setLoading] = useState(true);
+  const [authError, setAuthError] = useState<AuthErrorKind>(null);
+  const [networkError, setNetworkError] = useState<string | null>(null);
+
+  const [overview, setOverview] = useState<OverviewData | null>(null);
+  const [wallets, setWallets] = useState<WalletsData | null>(null);
+  const [categories, setCategories] = useState<CategoriesData | null>(null);
+  const [budgets, setBudgets] = useState<BudgetsData | null>(null);
+  const [selectedTx, setSelectedTx] = useState<TransactionItem | null>(null);
+  const [txDatePreset, setTxDatePreset] = useState<DateRangePreset | null>(null);
 
   const toggleTheme = () => {
     setIsDark((prev) => {
@@ -78,59 +107,82 @@ export function App() {
     });
   };
 
-  const fetchSession = useCallback(async () => {
-    setSession({ status: 'loading' });
-    try {
-      const res = await fetch('/api/session', {
-        method: 'GET',
-        credentials: 'same-origin',
-        redirect: 'manual',
-      });
+  const loadDashboardData = useCallback(
+    async (targetMonth: string, signal?: AbortSignal) => {
+      setLoading(true);
+      setNetworkError(null);
+      try {
+        const [ovRes, wRes, cRes, bRes] = await Promise.all([
+          apiGet<OverviewData>(`/api/overview?month=${encodeURIComponent(targetMonth)}`, signal),
+          apiGet<WalletsData>('/api/wallets', signal),
+          apiGet<CategoriesData>('/api/categories', signal),
+          apiGet<BudgetsData>(`/api/budgets?month=${encodeURIComponent(targetMonth)}`, signal),
+        ]);
 
-      if (res.type === 'opaqueredirect' || res.status === 401) {
-        setSession({ status: 'expired' });
-        return;
+        const firstFailure = [ovRes, wRes, cRes, bRes].find((r) => !r.ok);
+        if (firstFailure && !firstFailure.ok) {
+          if (
+            firstFailure.kind === 'expired' ||
+            firstFailure.kind === 'forbidden' ||
+            firstFailure.kind === 'unconfigured'
+          ) {
+            setAuthError(firstFailure.kind);
+            return;
+          }
+          setNetworkError(firstFailure.message || 'Không thể tải dữ liệu sổ thu chi.');
+          return;
+        }
+
+        setAuthError(null);
+        if (ovRes.ok) setOverview(ovRes.data);
+        if (wRes.ok) setWallets(wRes.data);
+        if (cRes.ok) setCategories(cRes.data);
+        if (bRes.ok) setBudgets(bRes.data);
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        setNetworkError('Mất kết nối tới máy chủ. Vui lòng thử làm mới.');
+      } finally {
+        setLoading(false);
       }
+    },
+    [],
+  );
 
-      const contentType = res.headers.get('content-type') ?? '';
-      if (!contentType.includes('application/json')) {
-        setSession({ status: 'expired' });
-        return;
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadDashboardData(month, controller.signal);
+    return () => controller.abort();
+  }, [loadDashboardData, month, refreshKey]);
+
+  const navigateTab = useCallback((nextTab: NavTab) => {
+    setActiveTab(nextTab);
+    if (typeof window !== 'undefined') {
+      const nextPath = pathFromTab(nextTab);
+      if (window.location.pathname !== nextPath) {
+        window.history.pushState(null, '', nextPath);
       }
-
-      if (res.status === 403) {
-        setSession({ status: 'forbidden' });
-        return;
-      }
-
-      if (res.status === 503) {
-        setSession({ status: 'unconfigured' });
-        return;
-      }
-
-      if (!res.ok) {
-        setSession({ status: 'error' });
-        return;
-      }
-
-      const data = (await res.json()) as SessionData;
-      const updatedAt = new Intl.DateTimeFormat('vi-VN', {
-        hour: '2-digit',
-        minute: '2-digit',
-        day: '2-digit',
-        month: '2-digit',
-        year: 'numeric',
-      }).format(new Date());
-
-      setSession({ status: 'ready', data, updatedAt });
-    } catch {
-      setSession({ status: 'error' });
     }
   }, []);
 
   useEffect(() => {
-    void fetchSession();
-  }, [fetchSession]);
+    const onPopState = () => {
+      setActiveTab(tabFromPathname(window.location.pathname));
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const handleRefresh = () => {
+    setRefreshKey((k) => k + 1);
+  };
+
+  const handleSelectDayFromOverview = (date: string) => {
+    setTxDatePreset({ fromDate: date, toDate: date, nonce: Date.now() });
+    navigateTab('transactions');
+  };
+
+  const currentLedgerMonth = overview?.currentMonth ?? defaultCurrentMonth();
+  const currentLedgerToday = overview?.today ?? defaultTodayIso();
 
   return (
     <div className="min-h-screen flex flex-col md:flex-row">
@@ -156,7 +208,7 @@ export function App() {
                 <button
                   key={id}
                   type="button"
-                  onClick={() => setActiveTab(id)}
+                  onClick={() => navigateTab(id)}
                   className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors cursor-pointer"
                   style={{
                     backgroundColor: active ? 'var(--bg-page)' : 'transparent',
@@ -184,9 +236,9 @@ export function App() {
             {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             <span>{isDark ? 'Chế độ sáng' : 'Chế độ tối'}</span>
           </button>
-          {session.status === 'ready' && (
-            <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-              Cập nhật: {session.updatedAt}
+          {overview && (
+            <p className="text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+              Cập nhật: {formatTimestampVi(overview.updatedAt)}
             </p>
           )}
         </div>
@@ -195,19 +247,52 @@ export function App() {
       {/* Main area */}
       <div className="flex-1 flex flex-col min-w-0 pb-16 md:pb-0">
         <header
-          className="border-b px-4 md:px-6 py-3 flex items-center justify-between gap-3"
+          className="border-b px-4 md:px-6 py-3 flex flex-wrap items-center justify-between gap-3"
           style={{
             backgroundColor: 'var(--bg-card)',
             borderColor: 'var(--border-subtle)',
           }}
         >
-          <div>
+          <div className="flex items-center gap-3">
             <h2 className="text-lg md:text-2xl font-semibold leading-tight">
               {NAV_ITEMS.find((item) => item.id === activeTab)?.label}
             </h2>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            {/* Month picker */}
+            <div
+              className="inline-flex items-center rounded-lg border"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            >
+              <button
+                type="button"
+                onClick={() => setMonth((m) => shiftMonth(m, -1))}
+                aria-label="Tháng trước"
+                className="min-w-9 min-h-9 flex items-center justify-center cursor-pointer"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setMonth(currentLedgerMonth)}
+                title="Về tháng hiện tại"
+                className="px-2 text-xs font-medium tabular-nums cursor-pointer"
+              >
+                Tháng {formatMonthLabel(month)}
+              </button>
+              <button
+                type="button"
+                onClick={() => setMonth((m) => shiftMonth(m, 1))}
+                aria-label="Tháng sau"
+                className="min-w-9 min-h-9 flex items-center justify-center cursor-pointer"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+
             <button
               type="button"
               onClick={togglePrivacy}
@@ -225,7 +310,7 @@ export function App() {
 
             <button
               type="button"
-              onClick={() => void fetchSession()}
+              onClick={handleRefresh}
               aria-label="Làm mới dữ liệu"
               title="Làm mới dữ liệu"
               className="min-w-11 min-h-11 md:min-w-9 md:min-h-9 px-2.5 rounded-lg border flex items-center justify-center gap-1.5 text-xs font-medium cursor-pointer"
@@ -234,7 +319,7 @@ export function App() {
                 color: 'var(--text-secondary)',
               }}
             >
-              <RefreshCw className={`w-4 h-4 ${session.status === 'loading' ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
               <span className="hidden sm:inline">Làm mới</span>
             </button>
 
@@ -253,87 +338,127 @@ export function App() {
           </div>
         </header>
 
-        <main className="flex-1 p-4 md:p-6 max-w-6xl w-full mx-auto space-y-4">
-          <section
-            className="rounded-xl border p-5"
-            style={{
-              backgroundColor: 'var(--bg-card)',
-              borderColor: 'var(--border-subtle)',
-            }}
-          >
-            <div className="flex items-start gap-3">
-              <ShieldCheck className="w-5 h-5 shrink-0 mt-0.5" style={{ color: 'var(--accent)' }} />
-              <div className="space-y-2 flex-1">
-                <h3 className="text-base font-semibold">Trạng thái truy cập</h3>
+        <main className="flex-1 p-4 md:p-6 max-w-7xl w-full mx-auto space-y-4">
+          {authError === 'expired' && (
+            <section
+              className="rounded-xl border p-5 space-y-3"
+              style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
+            >
+              <p className="font-medium" style={{ color: 'var(--warning)' }}>
+                Phiên đăng nhập đã hết hạn hoặc chưa xác thực qua Cloudflare Access.
+              </p>
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="px-4 py-2 rounded-lg text-xs font-medium text-white cursor-pointer"
+                style={{ backgroundColor: 'var(--accent)' }}
+              >
+                Tải lại để đăng nhập
+              </button>
+            </section>
+          )}
 
-                {session.status === 'loading' && (
-                  <p style={{ color: 'var(--text-secondary)' }}>Đang xác minh phiên đăng nhập...</p>
-                )}
+          {authError === 'forbidden' && (
+            <section
+              className="rounded-xl border p-5"
+              style={{
+                backgroundColor: 'var(--bg-card)',
+                borderColor: 'var(--border-subtle)',
+                color: 'var(--expense)',
+              }}
+            >
+              Tài khoản hiện tại không nằm trong danh sách được phép xem sổ.
+            </section>
+          )}
 
-                {session.status === 'ready' && (
-                  <div className="space-y-1.5">
-                    <p style={{ color: 'var(--income)' }} className="font-medium">
-                      Đã xác thực thành công: {session.data.email}
-                    </p>
-                    <p style={{ color: 'var(--text-secondary)' }}>
-                      Chế độ API: chỉ đọc ({session.data.mode}). Kết nối D1:{' '}
-                      {session.data.dbBound
-                        ? `đã kết nối (schema v${session.data.schemaVersion ?? '?'})`
-                        : 'chưa kết nối cơ sở dữ liệu'}
-                      .
-                    </p>
-                    <p className="text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>
-                      Ví dụ hiển thị số tiền:{' '}
-                      <span className="font-medium" style={{ color: 'var(--text-primary)' }}>
-                        {hideAmounts ? '•••••• đ' : '1.250.000 đ'}
-                      </span>
-                    </p>
-                  </div>
-                )}
+          {authError === 'unconfigured' && (
+            <section
+              className="rounded-xl border p-5"
+              style={{
+                backgroundColor: 'var(--bg-card)',
+                borderColor: 'var(--border-subtle)',
+                color: 'var(--warning)',
+              }}
+            >
+              Máy chủ chưa cấu hình đủ thông tin xác thực truy cập. Yêu cầu đã bị từ chối an toàn.
+            </section>
+          )}
 
-                {session.status === 'expired' && (
-                  <div className="space-y-2">
-                    <p style={{ color: 'var(--warning)' }} className="font-medium">
-                      Phiên đăng nhập đã hết hạn hoặc chưa xác thực qua Cloudflare Access.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => window.location.reload()}
-                      className="px-3.5 py-2 rounded-lg text-xs font-medium text-white cursor-pointer"
-                      style={{ backgroundColor: 'var(--accent)' }}
-                    >
-                      Tải lại để đăng nhập
-                    </button>
-                  </div>
-                )}
+          {!authError && networkError && (
+            <section
+              className="rounded-xl border p-4 flex items-center justify-between gap-3 text-sm"
+              style={{
+                backgroundColor: 'var(--bg-card)',
+                borderColor: 'var(--border-subtle)',
+                color: 'var(--expense)',
+              }}
+            >
+              <span>{networkError}</span>
+              <button
+                type="button"
+                onClick={handleRefresh}
+                className="px-3 py-1.5 rounded-lg border text-xs font-medium cursor-pointer"
+                style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+              >
+                Thử lại
+              </button>
+            </section>
+          )}
 
-                {session.status === 'forbidden' && (
-                  <p style={{ color: 'var(--expense)' }} className="font-medium">
-                    Tài khoản hiện tại không nằm trong danh sách được phép xem sổ.
-                  </p>
-                )}
+          {!authError && (
+            <>
+              {activeTab === 'overview' && (
+                <OverviewPage
+                  data={overview}
+                  loading={loading}
+                  hideAmounts={hideAmounts}
+                  onSelectTransaction={setSelectedTx}
+                  onSelectDay={handleSelectDayFromOverview}
+                  onViewAllTransactions={() => navigateTab('transactions')}
+                />
+              )}
 
-                {session.status === 'unconfigured' && (
-                  <p style={{ color: 'var(--warning)' }} className="font-medium">
-                    Máy chủ chưa cấu hình đủ thông tin xác thực truy cập. Yêu cầu đã bị từ chối an toàn.
-                  </p>
-                )}
+              {activeTab === 'transactions' && (
+                <TransactionsPage
+                  wallets={wallets?.items ?? []}
+                  categories={categories?.items ?? []}
+                  today={currentLedgerToday}
+                  currentMonth={currentLedgerMonth}
+                  hideAmounts={hideAmounts}
+                  refreshKey={refreshKey}
+                  initialDateRange={txDatePreset}
+                  onSelectTransaction={setSelectedTx}
+                  onAuthError={(kind) => setAuthError(kind)}
+                />
+              )}
 
-                {session.status === 'error' && (
-                  <p style={{ color: 'var(--expense)' }} className="font-medium">
-                    Không thể kết nối tới API. Vui lòng thử lại.
-                  </p>
-                )}
-              </div>
-            </div>
-          </section>
+              {activeTab === 'wallets' && (
+                <WalletsCategoriesPage
+                  wallets={wallets}
+                  categories={categories}
+                  hideAmounts={hideAmounts}
+                />
+              )}
+
+              {activeTab === 'budgets' && (
+                <BudgetsPage data={budgets} month={month} hideAmounts={hideAmounts} />
+              )}
+            </>
+          )}
         </main>
       </div>
+
+      {/* Transaction Detail Drawer */}
+      <TransactionDrawer
+        transaction={selectedTx}
+        hideAmounts={hideAmounts}
+        onClose={() => setSelectedTx(null)}
+      />
 
       {/* Mobile bottom navigation */}
       <nav
         aria-label="Điều hướng di động"
-        className="md:hidden fixed bottom-0 inset-x-0 border-t grid grid-cols-4"
+        className="md:hidden fixed bottom-0 inset-x-0 border-t grid grid-cols-4 z-30"
         style={{
           backgroundColor: 'var(--bg-card)',
           borderColor: 'var(--border-subtle)',
@@ -345,7 +470,7 @@ export function App() {
             <button
               key={id}
               type="button"
-              onClick={() => setActiveTab(id)}
+              onClick={() => navigateTab(id)}
               className="min-h-14 flex flex-col items-center justify-center gap-1 text-[11px] font-medium cursor-pointer"
               style={{ color: active ? 'var(--accent)' : 'var(--text-secondary)' }}
             >

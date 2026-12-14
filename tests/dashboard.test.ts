@@ -1,8 +1,24 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearJwksCache } from '../dashboard/api/auth';
 import { createDashboardApp } from '../dashboard/api/index';
-import type { DashboardEnv } from '../dashboard/api/types';
-import { createWallet } from '../src/db/wallets';
+import { classifyBudgetUiStatus } from '../dashboard/api/routes';
+import type {
+  DashboardBudgetsResponse,
+  DashboardCategoriesResponse,
+  DashboardEnv,
+  DashboardOverviewResponse,
+  DashboardTransactionDetailResponse,
+  DashboardTransactionsResponse,
+  DashboardWalletsResponse,
+} from '../dashboard/api/types';
+import { upsertBudget } from '../src/db/budgets';
+import { listCategories } from '../src/db/categories';
+import {
+  createTransaction,
+  getPeriodSummary,
+  softDeleteTransaction,
+} from '../src/db/transactions';
+import { createWallet, listWalletsWithBalances } from '../src/db/wallets';
 import { createTestDb, type MockD1Database } from './helpers/mock-d1';
 
 const TEAM_DOMAIN = 'myteam.cloudflareaccess.com';
@@ -296,5 +312,203 @@ describe('Dashboard Worker Access & Local D1', () => {
     expect(res.status).toBe(200);
     expect(await res.text()).toBe('<html>spa</html>');
     expect(assetsFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('reconciles /api/overview with Bot DB functions under 10 SQL queries', async () => {
+    const wCash = await createWallet(db, {
+      name: 'Tiền mặt',
+      type: 'CASH',
+      openingBalance: 5_000_000,
+      openedOn: '2026-01-01',
+    });
+    const wBank = await createWallet(db, {
+      name: 'VCB',
+      type: 'BANK',
+      openingBalance: 10_000_000,
+      openedOn: '2026-01-01',
+    });
+    const expenseCats = await listCategories(db, { type: 'EXPENSE' });
+    const incomeCats = await listCategories(db, { type: 'INCOME' });
+    const foodCat = expenseCats[0]!;
+    const salaryCat = incomeCats[0]!;
+
+    // Previous month (2026-02): income 10tr, expense 4tr -> net +6tr
+    await createTransaction(db, {
+      date: '2026-02-28',
+      type: 'INCOME',
+      amount: 10_000_000,
+      walletId: wBank.id,
+      categoryId: salaryCat.id,
+      note: 'Lương tháng 2',
+    }, '2026-03-15');
+    await createTransaction(db, {
+      date: '2026-02-28',
+      type: 'EXPENSE',
+      amount: 4_000_000,
+      walletId: wBank.id,
+      categoryId: foodCat.id,
+      note: 'Chi cuối tháng 2',
+    }, '2026-03-15');
+
+    // Target month (2026-03): income 12tr, expense 3tr, transfer 2tr, soft-deleted expense 1tr
+    await createTransaction(db, {
+      date: '2026-03-01',
+      type: 'INCOME',
+      amount: 12_000_000,
+      walletId: wBank.id,
+      categoryId: salaryCat.id,
+      note: 'Lương tháng 3',
+    }, '2026-03-15');
+    await createTransaction(db, {
+      date: '2026-03-05',
+      type: 'EXPENSE',
+      amount: 3_000_000,
+      walletId: wCash.id,
+      categoryId: foodCat.id,
+      note: 'Ăn uống tháng 3',
+    }, '2026-03-15');
+    await createTransaction(db, {
+      date: '2026-03-06',
+      type: 'TRANSFER',
+      amount: 2_000_000,
+      walletId: wBank.id,
+      toWalletId: wCash.id,
+      note: 'Rút tiền mặt',
+    }, '2026-03-15');
+    const deletedTx = await createTransaction(db, {
+      date: '2026-03-07',
+      type: 'EXPENSE',
+      amount: 1_000_000,
+      walletId: wCash.id,
+      categoryId: foodCat.id,
+      note: 'Khoản xóa nhầm',
+    }, '2026-03-15');
+    await softDeleteTransaction(db, deletedTx.id, deletedTx.revision);
+    await upsertBudget(db, { month: '2026-03', categoryId: foodCat.id, amount: 2_500_000 });
+
+    const app = createDashboardApp({
+      jwksFetcher: vi.fn(async () => ({ keys: [key1.publicJwk] })),
+    });
+    const token = await signJwt(key1);
+    const prepareSpy = vi.spyOn(db, 'prepare');
+
+    const res = await app.fetch(
+      new Request('https://finance-dashboard.example.workers.dev/api/overview?month=2026-03', {
+        headers: { 'Cf-Access-Jwt-Assertion': token },
+      }),
+      baseEnv({ DB: db }),
+    );
+    expect(res.status).toBe(200);
+    expect(prepareSpy.mock.calls.length).toBeLessThan(10);
+
+    const body = (await res.json()) as DashboardOverviewResponse;
+    const botSummary = await getPeriodSummary(db, { month: '2026-03' });
+    const botWallets = await listWalletsWithBalances(db, true);
+    const botTotalAssets = botWallets.reduce((s, w) => s + w.balance, 0);
+
+    expect(body.totalAssets).toBe(botTotalAssets);
+    expect(body.summary.totalIncome).toBe(botSummary.totalIncome);
+    expect(body.summary.totalExpense).toBe(botSummary.totalExpense);
+    expect(body.summary.net).toBe(botSummary.net);
+    expect(body.summary.transferCount).toBe(1);
+    expect(body.trend).toHaveLength(6);
+    expect(body.trend[5]).toMatchObject({ month: '2026-03', income: 12_000_000, expense: 3_000_000, net: 9_000_000 });
+    expect(body.today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(body.dailyTrend).toHaveLength(7);
+    expect(body.dailyTrend[6]?.date).toBe(body.today);
+    expect(body.previousMonthComparison).toEqual({
+      kind: 'percent',
+      previousNet: 6_000_000,
+      deltaVnd: 3_000_000,
+      deltaPercent: 50,
+    });
+    expect(body.budgets[0]?.uiStatus).toBe('exceeded');
+    expect(body.recentTransactions.some((t) => t.id === deletedTx.id)).toBe(false);
+  });
+
+  it('supports filtered cursor pagination on /api/transactions and detail lookup', async () => {
+    const w = await createWallet(db, {
+      name: 'Tiền mặt',
+      type: 'CASH',
+      openingBalance: 1_000_000,
+      openedOn: '2026-01-01',
+    });
+    const cat = (await listCategories(db, { type: 'EXPENSE' }))[0]!;
+
+    const tx1 = await createTransaction(db, { date: '2026-03-01', type: 'EXPENSE', amount: 30_000, walletId: w.id, categoryId: cat.id, note: 'Cà phê 1' }, '2026-03-10');
+    await createTransaction(db, { date: '2026-03-02', type: 'EXPENSE', amount: 40_000, walletId: w.id, categoryId: cat.id, note: 'Cà phê 2' }, '2026-03-10');
+    await createTransaction(db, { date: '2026-03-03', type: 'EXPENSE', amount: 50_000, walletId: w.id, categoryId: cat.id, note: 'Cà phê 3' }, '2026-03-10');
+
+    const app = createDashboardApp({
+      jwksFetcher: vi.fn(async () => ({ keys: [key1.publicJwk] })),
+    });
+    const token = await signJwt(key1);
+    const headers = { 'Cf-Access-Jwt-Assertion': token };
+
+    const badLimit = await app.fetch(
+      new Request('https://finance-dashboard.example.workers.dev/api/transactions?limit=101', { headers }),
+      baseEnv({ DB: db }),
+    );
+    expect(badLimit.status).toBe(400);
+
+    const page1Res = await app.fetch(
+      new Request('https://finance-dashboard.example.workers.dev/api/transactions?search=cà phê&limit=2', { headers }),
+      baseEnv({ DB: db }),
+    );
+    const page1 = (await page1Res.json()) as DashboardTransactionsResponse;
+    expect(page1.items.map((i) => i.amount)).toEqual([50_000, 40_000]);
+    expect(page1.prevCursor).toBeNull();
+    expect(page1.nextCursor).not.toBeNull();
+
+    const page2Res = await app.fetch(
+      new Request(`https://finance-dashboard.example.workers.dev/api/transactions?search=cà phê&limit=2&cursor=${page1.nextCursor}`, { headers }),
+      baseEnv({ DB: db }),
+    );
+    const page2 = (await page2Res.json()) as DashboardTransactionsResponse;
+    expect(page2.items.map((i) => i.amount)).toEqual([30_000]);
+    expect(page2.nextCursor).toBeNull();
+    expect(page2.prevCursor).not.toBeNull();
+
+    const detailRes = await app.fetch(
+      new Request(`https://finance-dashboard.example.workers.dev/api/transactions/${tx1.id}`, { headers }),
+      baseEnv({ DB: db }),
+    );
+    expect(detailRes.status).toBe(200);
+    const detail = (await detailRes.json()) as DashboardTransactionDetailResponse;
+    expect(detail.item.id).toBe(tx1.id);
+    expect(detail.item.note).toBe('Cà phê 1');
+  });
+
+  it('returns wallets, categories, and exact budget UI thresholds before rounding', async () => {
+    expect(classifyBudgetUiStatus(7999, 10000)).toBe('within');   // 79.99%
+    expect(classifyBudgetUiStatus(8000, 10000)).toBe('warning');  // 80.00%
+    expect(classifyBudgetUiStatus(9999, 10000)).toBe('warning');  // 99.99%
+    expect(classifyBudgetUiStatus(10000, 10000)).toBe('reached'); // 100.00%
+    expect(classifyBudgetUiStatus(11500, 10000)).toBe('exceeded');// 115.00%
+
+    await createWallet(db, { name: 'VCB', type: 'BANK', openingBalance: 2_000_000, openedOn: '2026-01-01' });
+    await upsertBudget(db, { month: '2026-03', amount: 2_000_000 });
+
+    const app = createDashboardApp({
+      jwksFetcher: vi.fn(async () => ({ keys: [key1.publicJwk] })),
+    });
+    const token = await signJwt(key1);
+    const headers = { 'Cf-Access-Jwt-Assertion': token };
+
+    const [wRes, cRes, bRes] = await Promise.all([
+      app.fetch(new Request('https://finance-dashboard.example.workers.dev/api/wallets', { headers }), baseEnv({ DB: db })),
+      app.fetch(new Request('https://finance-dashboard.example.workers.dev/api/categories', { headers }), baseEnv({ DB: db })),
+      app.fetch(new Request('https://finance-dashboard.example.workers.dev/api/budgets?month=2026-03', { headers }), baseEnv({ DB: db })),
+    ]);
+
+    const walletsBody = (await wRes.json()) as DashboardWalletsResponse;
+    const catsBody = (await cRes.json()) as DashboardCategoriesResponse;
+    const budgetsBody = (await bRes.json()) as DashboardBudgetsResponse;
+
+    expect(walletsBody.totalAssets).toBe(2_000_000);
+    expect(walletsBody.items).toHaveLength(1);
+    expect(catsBody.items.length).toBeGreaterThanOrEqual(10);
+    expect(budgetsBody.items).toHaveLength(1);
+    expect(budgetsBody.items[0]?.uiStatus).toBe('within');
   });
 });

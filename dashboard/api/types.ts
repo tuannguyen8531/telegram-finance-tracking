@@ -1,3 +1,10 @@
+import type {
+  BudgetStatus,
+  CategoryType,
+  TransactionType,
+  WalletType,
+} from '../../src/types';
+
 export interface DashboardEnv {
   DB?: D1Database;
   ASSETS?: Fetcher;
@@ -36,5 +43,142 @@ export interface DashboardErrorResponse {
     | 'FORBIDDEN'
     | 'METHOD_NOT_ALLOWED'
     | 'NOT_FOUND'
+    | 'VALIDATION_ERROR'
     | 'STORAGE_ERROR';
+  message?: string;
+}
+
+export type BudgetUiStatus = 'within' | 'warning' | 'reached' | 'exceeded';
+
+export interface DashboardTransactionItem {
+  id: string;
+  date: string;
+  type: TransactionType;
+  amount: number;
+  walletId: string;
+  walletName: string;
+  toWalletId: string;
+  toWalletName: string;
+  categoryId: string;
+  categoryName: string;
+  note: string;
+  createdAt: string;
+  updatedAt: string;
+  revision: number;
+}
+
+export interface DashboardBudgetItem {
+  id: string;
+  month: string;
+  categoryId: string;
+  categoryName: string;
+  amount: number;
+  spent: number;
+  remaining: number;
+  percentUsed: number;
+  status: BudgetStatus;
+  uiStatus: BudgetUiStatus;
+}
+
+export interface DashboardWalletItem {
+  id: string;
+  name: string;
+  type: WalletType;
+  openingBalance: number;
+  openedOn: string;
+  isArchived: boolean;
+  balance: number;
+}
+
+export interface DashboardCategoryItem {
+  id: string;
+  name: string;
+  type: CategoryType;
+  icon: string;
+  color: string;
+  sortOrder: number;
+  isArchived: boolean;
+}
+
+export interface DashboardTrendPoint {
+  month: string;
+  income: number;
+  expense: number;
+  net: number;
+  hasData: boolean;
+}
+
+export interface DashboardDailyTrendPoint {
+  date: string;
+  income: number;
+  expense: number;
+  net: number;
+  count: number;
+}
+
+export interface DashboardCategoryExpense {
+  categoryName: string;
+  total: number;
+  percent: number;
+}
+
+export type PreviousMonthComparison =
+  | { kind: 'no_data' }
+  | { kind: 'percent'; previousNet: number; deltaVnd: number; deltaPercent: number }
+  | { kind: 'vnd'; previousNet: number; deltaVnd: number };
+
+export interface DashboardOverviewResponse {
+  ok: true;
+  month: string;
+  currentMonth: string;
+  today: string;
+  timezone: string;
+  updatedAt: string;
+  totalAssets: number;
+  archivedBalanceDiff: number;
+  summary: {
+    totalIncome: number;
+    totalExpense: number;
+    net: number;
+    count: number;
+    transferCount: number;
+  };
+  previousMonthComparison: PreviousMonthComparison;
+  trend: DashboardTrendPoint[];
+  dailyTrend: DashboardDailyTrendPoint[];
+  expenseByCategory: DashboardCategoryExpense[];
+  budgets: DashboardBudgetItem[];
+  recentTransactions: DashboardTransactionItem[];
+}
+
+export interface DashboardTransactionsResponse {
+  ok: true;
+  items: DashboardTransactionItem[];
+  limit: number;
+  nextCursor: number | null;
+  prevCursor: number | null;
+}
+
+export interface DashboardTransactionDetailResponse {
+  ok: true;
+  item: DashboardTransactionItem;
+}
+
+export interface DashboardWalletsResponse {
+  ok: true;
+  totalAssets: number;
+  defaultWalletId: string | null;
+  items: DashboardWalletItem[];
+}
+
+export interface DashboardCategoriesResponse {
+  ok: true;
+  items: DashboardCategoryItem[];
+}
+
+export interface DashboardBudgetsResponse {
+  ok: true;
+  month: string;
+  currentMonth: string;
+  items: DashboardBudgetItem[];
 }
