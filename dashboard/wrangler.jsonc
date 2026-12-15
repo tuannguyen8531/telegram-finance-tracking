@@ -6,14 +6,21 @@
   "preview_urls": false,
   "observability": {
     "enabled": true,
+    // Avoid capturing signed D1 export URLs in outbound request traces.
     "traces": {
-      "enabled": true
+      "enabled": false
     }
   },
   "assets": {
     "directory": "./dist",
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api", "/api/*"]
+  },
+  "r2_buckets": [
+    { "binding": "BACKUPS", "bucket_name": "finance-backups" }
+  ],
+  "vars": {
+    "BACKUP_DATABASE_ID": "4f06eddd-134b-4075-a610-4c543a672e31"
   },
   "d1_databases": [
     {

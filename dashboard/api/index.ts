@@ -1,3 +1,4 @@
+import { backupRoutes } from './backup-routes';
 import { Hono, type MiddlewareHandler } from 'hono';
 import { verifySchemaVersion } from '../../src/db/settings';
 import { type AccessAuthOptions, verifyAccessRequest } from './auth';
@@ -38,7 +39,15 @@ export function createDashboardApp(authOptions?: AccessAuthOptions) {
       return c.json(body, auth.status);
     }
 
-    if (c.req.method !== 'GET' && c.req.method !== 'HEAD') {
+    if (c.req.method === 'POST' && /^\/api\/backups(?:\/[a-zA-Z0-9_-]{1,80}\/advance)?$/.test(c.req.path)) {
+      // Require same-origin JSON with a non-simple header. No cross-origin preflight is granted.
+      if (c.req.header('Origin') !== new URL(c.req.url).origin ||
+          c.req.header('X-Backup-Request') !== '1' ||
+          c.req.header('Content-Type')?.split(';')[0]?.trim() !== 'application/json' ||
+          (c.req.header('Sec-Fetch-Site') && c.req.header('Sec-Fetch-Site') !== 'same-origin')) {
+        return c.json({ ok: false, error: 'FORBIDDEN' }, 403);
+      }
+    } else if (c.req.method !== 'GET' && c.req.method !== 'HEAD') {
       const body: DashboardErrorResponse = { ok: false, error: 'METHOD_NOT_ALLOWED' };
       return c.json(body, 405);
     }
@@ -96,6 +105,7 @@ export function createDashboardApp(authOptions?: AccessAuthOptions) {
     return c.json(body);
   });
 
+  app.route('/api/backups', backupRoutes);
   app.get('/api/overview', handleOverview);
   app.get('/api/compare', handleCompare);
   app.get('/api/transactions', handleTransactionsList);

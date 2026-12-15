@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  Archive,
   ArrowLeftRight,
   Eye,
   EyeOff,
@@ -22,6 +23,7 @@ import {
   formatTimestampVi,
   monthDateBounds,
 } from './format';
+import { BackupsPage } from './pages/BackupsPage';
 import { BudgetsPage } from './pages/BudgetsPage';
 import { CategoriesPage } from './pages/CategoriesPage';
 import { OverviewPage } from './pages/OverviewPage';
@@ -33,7 +35,7 @@ import type {
   TransactionItem,
 } from './types';
 
-type NavTab = 'overview' | 'transactions' | 'wallets' | 'categories' | 'budgets';
+type NavTab = 'overview' | 'transactions' | 'wallets' | 'categories' | 'budgets' | 'backups';
 type AuthErrorKind = 'expired' | 'forbidden' | 'unconfigured' | null;
 
 const NAV_ITEMS: Array<{
@@ -77,6 +79,13 @@ const NAV_ITEMS: Array<{
     label: 'Ngân sách',
     description: 'Theo dõi tiến độ chi tiêu và cảnh báo hạn mức theo tháng.',
     icon: PiggyBank,
+  },
+  {
+    id: 'backups',
+    path: '/backups',
+    label: 'Sao lưu',
+    description: 'Lưu toàn bộ sổ vào R2 và tải về khi cần.',
+    icon: Archive,
   },
 ];
 
@@ -186,12 +195,18 @@ export function App() {
     [],
   );
 
+  const showingBackups = activeTab === 'backups';
   useEffect(() => {
-    const controller = new AbortController();
     setAuthError(null);
+    if (showingBackups) {
+      setLoading(false);
+      setNetworkError(null);
+      return;
+    }
+    const controller = new AbortController();
     void loadOverview(month, controller.signal);
     return () => controller.abort();
-  }, [loadOverview, month, refreshKey]);
+  }, [loadOverview, month, refreshKey, showingBackups]);
 
   const needsCategories = activeTab === 'transactions' || activeTab === 'categories';
   const [categoryError, setCategoryError] = useState<string | null>(null);
@@ -402,7 +417,7 @@ export function App() {
                     type="button"
                     onClick={() => navigateTab(id)}
                     aria-current={active ? 'page' : undefined}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-full text-sm font-semibold border cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-2 lg:px-4 py-2 rounded-full text-sm font-semibold border cursor-pointer"
                     style={{
                       backgroundColor: active ? 'var(--accent-subtle)' : 'transparent',
                       borderColor: active ? 'var(--accent-border)' : 'transparent',
@@ -431,7 +446,7 @@ export function App() {
                 {activeNav.description}
               </p>
             </div>
-            {overview && (
+            {overview && !showingBackups && (
               <p className="text-xs tabular-nums lg:hidden" style={{ color: 'var(--text-secondary)' }}>
                 Cập nhật: {formatTimestampVi(overview.updatedAt)}
               </p>
@@ -556,6 +571,8 @@ export function App() {
                 <CategoriesPage categories={categories} />
               )}
 
+              {showingBackups && <BackupsPage key={refreshKey} onAuthError={setAuthError} />}
+
               {activeTab === 'budgets' && (
                 <BudgetsPage
                   loading={loading}
@@ -591,7 +608,7 @@ export function App() {
       {/* Mobile bottom navigation */}
       <nav
         aria-label="Điều hướng di động"
-        className="md:hidden fixed bottom-0 inset-x-0 border-t grid grid-cols-5 z-30"
+        className="md:hidden fixed bottom-0 inset-x-0 border-t grid grid-cols-6 z-30"
         style={{
           backgroundColor: 'var(--bg-card)',
           borderColor: 'var(--border-subtle)',
@@ -605,7 +622,7 @@ export function App() {
               type="button"
               onClick={() => navigateTab(id)}
               aria-current={active ? 'page' : undefined}
-              className="min-h-14 flex flex-col items-center justify-center gap-1 text-[11px] font-semibold cursor-pointer"
+              className="min-h-14 flex flex-col items-center justify-center gap-1 text-[10px] sm:text-[11px] font-semibold cursor-pointer"
               style={{ color: active ? 'var(--accent)' : 'var(--text-secondary)' }}
             >
               <Icon className="w-5 h-5" />

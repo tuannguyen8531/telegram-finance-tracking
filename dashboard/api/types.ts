@@ -7,6 +7,10 @@ import type {
 
 export interface DashboardEnv {
   DB?: D1Database;
+  BACKUPS?: R2Bucket;
+  BACKUP_ACCOUNT_ID?: string;
+  BACKUP_DATABASE_ID?: string;
+  D1_EXPORT_TOKEN?: string;
   ASSETS?: Fetcher;
   ACCESS_TEAM_DOMAIN?: string;
   ACCESS_AUD?: string;
