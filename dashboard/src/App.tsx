@@ -31,7 +31,6 @@ import type {
   CategoriesData,
   OverviewData,
   TransactionItem,
-  WalletsData,
 } from './types';
 
 type NavTab = 'overview' | 'transactions' | 'wallets' | 'categories' | 'budgets';
@@ -112,8 +111,9 @@ export function App() {
   const [authError, setAuthError] = useState<AuthErrorKind>(null);
   const [networkError, setNetworkError] = useState<string | null>(null);
 
-  const [overview, setOverview] = useState<OverviewData | null>(null);
-  const [wallets, setWallets] = useState<WalletsData | null>(null);
+  const [snapshot, setOverview] = useState<OverviewData | null>(null);
+  const overview = snapshot?.month === month ? snapshot : null;
+  const wallets = snapshot?.wallets ?? null;
   const [categories, setCategories] = useState<CategoriesData | null>(null);
   const [selectedTx, setSelectedTx] = useState<TransactionItem | null>(null);
   const [txFilterPreset, setTxFilterPreset] = useState<TransactionFilterPreset | null>(null);
@@ -155,6 +155,7 @@ export function App() {
           signal,
         );
 
+        if (signal?.aborted) return;
         if (!ovRes.ok) {
           if (
             ovRes.kind === 'expired' ||
@@ -168,7 +169,10 @@ export function App() {
           return;
         }
 
-        setAuthError(null);
+        if (ovRes.data.month !== targetMonth) {
+          setNetworkError('Dữ liệu trả về không đúng tháng đã chọn.');
+          return;
+        }
         setOverview(ovRes.data);
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') return;
@@ -182,46 +186,35 @@ export function App() {
     [],
   );
 
-  const loadReferenceData = useCallback(async (signal?: AbortSignal) => {
-    try {
-      const [wRes, cRes] = await Promise.all([
-        apiGet<WalletsData>('/api/wallets', signal),
-        apiGet<CategoriesData>('/api/categories?includeArchived=1', signal),
-      ]);
-
-      const firstFailure = [wRes, cRes].find((r) => !r.ok);
-      if (firstFailure && !firstFailure.ok) {
-        if (
-          firstFailure.kind === 'expired' ||
-          firstFailure.kind === 'forbidden' ||
-          firstFailure.kind === 'unconfigured'
-        ) {
-          setAuthError(firstFailure.kind);
-          return;
-        }
-        setNetworkError(firstFailure.message || 'Không thể tải danh sách ví và danh mục.');
-        return;
-      }
-
-      if (wRes.ok) setWallets(wRes.data);
-      if (cRes.ok) setCategories(cRes.data);
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return;
-      setNetworkError('Mất kết nối tới máy chủ. Vui lòng thử làm mới.');
-    }
-  }, []);
-
   useEffect(() => {
     const controller = new AbortController();
+    setAuthError(null);
     void loadOverview(month, controller.signal);
     return () => controller.abort();
   }, [loadOverview, month, refreshKey]);
 
+  const needsCategories = activeTab === 'transactions' || activeTab === 'categories';
+  const [categoryError, setCategoryError] = useState<string | null>(null);
   useEffect(() => {
+    if (!needsCategories) return;
     const controller = new AbortController();
-    void loadReferenceData(controller.signal);
+    setCategoryError(null);
+    void apiGet<CategoriesData>('/api/categories?includeArchived=1', controller.signal)
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        if (res.ok) setCategories(res.data);
+        else if (res.kind === 'expired' || res.kind === 'forbidden' || res.kind === 'unconfigured') {
+          setAuthError(res.kind);
+        } else {
+          setCategoryError(res.message || 'Không thể tải danh mục.');
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setCategoryError('Mất kết nối khi tải danh mục.');
+      });
     return () => controller.abort();
-  }, [loadReferenceData, refreshKey]);
+  }, [needsCategories, refreshKey]);
+  const errorMessage = networkError || (needsCategories && categoryError);
 
   const navigateTab = useCallback((nextTab: NavTab) => {
     if (nextTab !== 'transactions') {
@@ -490,7 +483,7 @@ export function App() {
             </section>
           )}
 
-          {!authError && networkError && (
+          {!authError && errorMessage && (
             <section
               className="rounded-2xl border p-4 flex items-center justify-between gap-3 text-sm"
               style={{
@@ -499,7 +492,7 @@ export function App() {
                 color: 'var(--expense)',
               }}
             >
-              <span>{networkError}</span>
+              <span>{errorMessage}</span>
               <button
                 type="button"
                 onClick={handleRefresh}
@@ -528,7 +521,7 @@ export function App() {
                   onSelectCategory={handleSelectCategoryFromOverview}
                   onViewAllTransactions={() => navigateTab('transactions')}
                   onViewWallets={() => navigateTab('wallets')}
-                  onAuthError={(kind) => setAuthError(kind)}
+                  onAuthError={setAuthError}
                 />
               )}
 
@@ -551,7 +544,7 @@ export function App() {
                       : undefined
                   }
                   onSelectTransaction={setSelectedTx}
-                  onAuthError={(kind) => setAuthError(kind)}
+                  onAuthError={setAuthError}
                 />
               )}
 
@@ -565,6 +558,7 @@ export function App() {
 
               {activeTab === 'budgets' && (
                 <BudgetsPage
+                  loading={loading}
                   data={
                     overview
                       ? {

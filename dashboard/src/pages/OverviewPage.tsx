@@ -116,7 +116,7 @@ export function OverviewPage({
           <span>
             {data
               ? `Kỳ tháng ${monthLabel} · ${data.summary.count} giao dịch thu/chi`
-              : 'Đang tải thống kê...'}
+              : loading ? 'Đang tải thống kê...' : 'Chưa tải được thống kê.'}
           </span>
         </div>
       </div>

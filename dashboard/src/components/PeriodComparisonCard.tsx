@@ -36,7 +36,8 @@ export function PeriodComparisonCard({
   onAuthError,
 }: PeriodComparisonCardProps) {
   const [compareMonth, setCompareMonth] = useState<string>(() => shiftMonth(month, -1));
-  const [data, setData] = useState<ComparisonData | null>(null);
+  const [result, setData] = useState<ComparisonData | null>(null);
+  const data = result?.monthA === month && result.monthB === compareMonth ? result : null;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showAllCategories, setShowAllCategories] = useState(false);
@@ -54,6 +55,7 @@ export function PeriodComparisonCard({
     const url = `/api/compare?monthA=${encodeURIComponent(month)}&monthB=${encodeURIComponent(compareMonth)}`;
     void apiGet<ComparisonData>(url, controller.signal)
       .then((res) => {
+        if (controller.signal.aborted) return;
         if (!res.ok) {
           if (res.kind === 'expired' || res.kind === 'forbidden' || res.kind === 'unconfigured') {
             onAuthError(res.kind);

@@ -1,6 +1,6 @@
 # Phase 3 — Web Dashboard cho sổ thu chi cá nhân
 
-**Trạng thái** — Kế hoạch đề xuất. Chưa tạo Worker, thay đổi D1 hay triển khai giao diện.
+**Trạng thái** — Đã triển khai bản chỉ đọc (P0, P1) và báo cáo P3. P2 mở quyền ghi vẫn để sau. Chưa thay đổi schema D1.
 
 ## 1. Mục tiêu và quyết định kiến trúc
 
@@ -23,11 +23,11 @@ flowchart LR
 
 | Thành phần | Worker Bot | Worker Dashboard |
 |---|---|---|
-| Cấu hình | [wrangler.jsonc](../wrangler.jsonc) | `dashboard/wrangler.jsonc` dự kiến |
+| Cấu hình | [wrangler.jsonc](../wrangler.jsonc) | `dashboard/wrangler.jsonc` |
 | Đường dẫn | `/telegram/webhook`, `/health` | `/`, các trang SPA và `/api/*` |
 | Xác thực | Giữ webhook secret, user ID và chat ID | Access giới hạn một email, API xác minh JWT |
 | Binding | `DB`, `AI`, secrets Telegram, hai lịch cron | `DB` cùng database ID, cấu hình xác minh Access |
-| Deploy | `npm run deploy` giữ nguyên | `npm run deploy:dashboard` dự kiến |
+| Deploy | `npm run deploy` giữ nguyên | `npm run deploy:dashboard` |
 
 Bot và Dashboard đọc cùng sổ. Web tải lại khi mở trang, thay đổi bộ lọc, bấm làm mới và sau thao tác ghi. Hiển thị thời điểm cập nhật gần nhất. Chưa cần đồng bộ thời gian thực, polling nền, đăng ký người dùng hay database thứ hai cho production.
 
@@ -117,12 +117,14 @@ Thanh tiến độ dừng ở 100%. Nhãn vẫn hiển thị tỷ lệ thực t�
 
 ### P1 — Bản đầu tiên có thể sử dụng, chỉ đọc
 
-| Trang | Nội dung và hành vi | API dự kiến |
+| Trang | Nội dung và hành vi | API |
 |---|---|---|
 | Tổng quan | Chọn tháng, xem tổng số dư hiện tại, thu, chi, chênh lệch trong kỳ, xu hướng 7 ngày qua / 6 tháng và giao dịch gần nhất | `GET /api/overview?month=YYYY-MM` |
-| Giao dịch | Lọc nhanh (Hôm nay, Hôm qua, 7 ngày qua, Tháng này, lùi/tiến từng ngày), tìm theo ghi chú, khoảng ngày, ví, danh mục và loại; gom nhóm kèm tổng theo ngày, mở chi tiết, phân trang 25 dòng, tối đa 100 | `GET /api/transactions`, `GET /api/transactions/:id` |
+| Giao dịch | Lọc nhanh (Hôm nay, Hôm qua, 7 ngày qua, Tháng này, lùi/tiến từng ngày), tìm theo ghi chú bằng nút Tìm kiếm hoặc Enter, khoảng ngày, ví, danh mục và loại; gom nhóm kèm tổng theo ngày, mở chi tiết, phân trang 25 dòng, tối đa 100 | `GET /api/transactions`, `GET /api/transactions/:id` |
 | Ví và danh mục | Số dư từng ví, danh mục thu chi và bộ lọc | `GET /api/wallets`, `GET /api/categories` |
-| Ngân sách | Đã dùng, còn lại, đạt hoặc vượt hạn mức tháng | `GET /api/budgets?month=YYYY-MM` |
+| Ngân sách | Đã dùng, còn lại, đạt hoặc vượt hạn mức tháng | `GET /api/overview?month=YYYY-MM` |
+
+Tổng quan trả kèm danh sách ví và ví mặc định để tránh tính số dư hai lần. Trang Ngân sách dùng dữ liệu từ Tổng quan. Chỉ tải danh mục khi mở Giao dịch hoặc Danh mục. Khi đổi tháng, ẩn số liệu khác kỳ ngay cả khi tải thất bại. Thẻ so sánh phải khớp cả hai tháng.
 
 Dùng `getPeriodSummary`, `listTransactions`, `listTransactionPage` (phân trang theo cursor/keyset thay cho `OFFSET` sâu), `listWalletsWithBalances` và `listBudgetsWithUsage`. Bổ sung truy vấn gom nhóm 6 tháng trong một câu SQL (`GROUP BY substr(date, 1, 7), type` theo khoảng `date BETWEEN ? AND ?`) và ưu tiên lọc khoảng ngày `date BETWEEN` để tận dụng chỉ mục D1. Chọn đúng một tháng theo múi giờ của sổ, dùng VND nguyên. Loại giao dịch xóa mềm khỏi báo cáo. Chuyển ví làm đổi số dư từng ví, không cộng vào thu chi. Phân biệt số dư hiện tại với chênh lệch trong tháng đã chọn.
 
@@ -150,8 +152,10 @@ Trên điện thoại, ưu tiên số dư, thu chi và danh sách giao dịch. T
 
 ### P3 — Báo cáo và xuất dữ liệu theo nhu cầu
 
-- [ ] So sánh các kỳ, xem chi tiết từ từng danh mục trên biểu đồ và xuất CSV UTF-8 BOM theo bộ lọc (chống thực thi công thức khi mở bằng Excel/Google Sheets).
-- [ ] Xuất báo cáo không thay thế [bản sao SQL](backup-restore.md). Không đưa thao tác khôi phục D1 lên giao diện Web.
+- [x] So sánh các kỳ, xem chi tiết từ từng danh mục trên biểu đồ và xuất CSV UTF-8 BOM theo bộ lọc (chống thực thi công thức khi mở bằng Excel/Google Sheets).
+- [x] Xuất báo cáo không thay thế [bản sao SQL](backup-restore.md). Không đưa thao tác khôi phục D1 lên giao diện Web.
+
+CSV dùng bộ lọc đã áp dụng, bỏ qua từ khóa đang gõ. Mỗi tệp chứa tối đa 3.000 giao dịch mới nhất, đọc theo lô 500 dòng. Nếu còn giao dịch, API trả `X-Export-Truncated: 1` và giao diện đề nghị thu hẹp khoảng ngày. Kiểm tra cả trường hợp đúng 3.000 và 3.001 dòng.
 
 ## 4. Kiểm thử, hạn mức và vận hành
 

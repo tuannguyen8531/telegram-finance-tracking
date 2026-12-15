@@ -409,6 +409,10 @@ describe('Dashboard Worker Access & Local D1', () => {
     const botTotalAssets = botWallets.reduce((s, w) => s + w.balance, 0);
 
     expect(body.totalAssets).toBe(botTotalAssets);
+    expect(body.wallets.totalAssets).toBe(botTotalAssets);
+    expect(body.wallets.items.map(({ id, balance }) => ({ id, balance }))).toEqual(
+      botWallets.map(({ id, balance }) => ({ id, balance })),
+    );
     expect(body.summary.totalIncome).toBe(botSummary.totalIncome);
     expect(body.summary.totalExpense).toBe(botSummary.totalExpense);
     expect(body.summary.net).toBe(botSummary.net);
@@ -527,6 +531,34 @@ describe('Dashboard Worker Access & Local D1', () => {
     );
     expect(res.status).toBe(401);
     expect(await res.json()).toEqual({ ok: false, error: 'UNAUTHORIZED' });
+  });
+
+  it('exports the latest 3,000 transactions and flags only incomplete exports', async () => {
+    const wallet = await createWallet(db, {
+      name: 'Cash', type: 'CASH', openingBalance: 0, openedOn: '2026-01-01',
+    });
+    const [category] = await listCategories(db, { type: 'EXPENSE' });
+    await db.prepare(`
+      WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n < 3001)
+      INSERT INTO transactions (id, date, type, amount, wallet_id, category_id, created_at, updated_at)
+      SELECT 'tx-' || n, CASE WHEN n = 1 THEN '2026-02-28' ELSE '2026-03-01' END,
+        'EXPENSE', n, ?, ?, '2026-03-01T00:00:00Z', '2026-03-01T00:00:00Z' FROM seq
+    `).bind(wallet.id, category!.id).run();
+
+    const app = createDashboardApp({ jwksFetcher: async () => ({ keys: [key1.publicJwk] }) });
+    const headers = { 'Cf-Access-Jwt-Assertion': await signJwt(key1) };
+    for (const query of ['?month=2026-03', '']) {
+      const url = 'https://finance-dashboard.example.workers.dev/api/transactions/export' + query;
+      const res = await app.fetch(new Request(url, { headers }), baseEnv({ DB: db }));
+      expect(res.status).toBe(200);
+      expect(res.headers.get('X-Export-Count')).toBe('3000');
+      expect(res.headers.get('X-Export-Truncated')).toBe(query ? null : '1');
+      const rows = (await res.text()).trim().split('\r\n').slice(1);
+      expect(rows).toHaveLength(3000);
+      expect(new Set(rows).size).toBe(3000);
+      expect(rows[0]).toMatch(/,tx-3001$/);
+      expect(rows.at(-1)).toMatch(/,tx-2$/);
+    }
   });
 
   it('sanitizes CSV formula cells and exports filtered UTF-8 BOM CSV on /api/transactions/export', async () => {

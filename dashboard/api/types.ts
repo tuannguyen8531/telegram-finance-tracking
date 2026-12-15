@@ -136,6 +136,7 @@ export interface DashboardOverviewResponse {
   timezone: string;
   updatedAt: string;
   totalAssets: number;
+  wallets: DashboardWalletsResponse;
   archivedBalanceDiff: number;
   summary: {
     totalIncome: number;

@@ -117,8 +117,8 @@ export async function handleOverview(c: DashboardContext) {
     const monthParam = c.req.query('month')?.trim();
     const month = monthParam ? assertMonth(monthParam, 'Tháng báo cáo') : currentMonth;
 
-    const [allWallets, summary, trend, dailyTrend, budgets, recentTransactions] = await Promise.all([
-      listWalletsWithBalances(db, true),
+    const [wallets, summary, trend, dailyTrend, budgets, recentTransactions] = await Promise.all([
+      loadWallets(db),
       getPeriodSummary(db, { month }),
       getMonthlyTrend(db, month, 6),
       getDailyTrend(db, today, 7),
@@ -126,8 +126,8 @@ export async function handleOverview(c: DashboardContext) {
       listTransactions(db, { month, limit: 8 }),
     ]);
 
-    const totalAssets = allWallets.reduce((sum, w) => sum + w.balance, 0);
-    const activeAssets = allWallets
+    const { totalAssets } = wallets;
+    const activeAssets = wallets.items
       .filter((w) => !w.isArchived)
       .reduce((sum, w) => sum + w.balance, 0);
     const archivedBalanceDiff = totalAssets - activeAssets;
@@ -173,6 +173,7 @@ export async function handleOverview(c: DashboardContext) {
       timezone: tz,
       updatedAt: nowIso(),
       totalAssets,
+      wallets,
       archivedBalanceDiff,
       summary: {
         totalIncome: summary.totalIncome,
@@ -313,6 +314,29 @@ export async function handleTransactionDetail(c: DashboardContext) {
   }
 }
 
+async function loadWallets(db: D1Database): Promise<DashboardWalletsResponse> {
+  const [wallets, defaultWalletId] = await Promise.all([
+    listWalletsWithBalances(db, true),
+    getDefaultWalletId(db),
+  ]);
+
+  const totalAssets = wallets.reduce((sum, w) => sum + w.balance, 0);
+  return {
+    ok: true,
+    totalAssets,
+    defaultWalletId,
+    items: wallets.map((w) => ({
+      id: w.id,
+      name: w.name,
+      type: w.type,
+      openingBalance: w.openingBalance,
+      openedOn: w.openedOn,
+      isArchived: w.isArchived,
+      balance: w.balance,
+    })),
+  };
+}
+
 export async function handleWallets(c: DashboardContext) {
   const db = requireDb(c);
   if (!db) {
@@ -320,26 +344,7 @@ export async function handleWallets(c: DashboardContext) {
   }
 
   try {
-    const [wallets, defaultWalletId] = await Promise.all([
-      listWalletsWithBalances(db, true),
-      getDefaultWalletId(db),
-    ]);
-
-    const totalAssets = wallets.reduce((sum, w) => sum + w.balance, 0);
-    const body: DashboardWalletsResponse = {
-      ok: true,
-      totalAssets,
-      defaultWalletId,
-      items: wallets.map((w) => ({
-        id: w.id,
-        name: w.name,
-        type: w.type,
-        openingBalance: w.openingBalance,
-        openedOn: w.openedOn,
-        isArchived: w.isArchived,
-        balance: w.balance,
-      })),
-    };
+    const body = await loadWallets(db);
     return c.json(body);
   } catch (err) {
     return handleRouteError(c, err);
@@ -399,7 +404,7 @@ export async function handleBudgets(c: DashboardContext) {
 }
 
 const EXPORT_BATCH_SIZE = 500;
-const EXPORT_MAX_ROWS = 10_000;
+const EXPORT_MAX_ROWS = 3_000;
 
 function sanitizeFilenameSegment(value: string): string {
   return value.replace(/[^0-9A-Za-z_-]/g, '');

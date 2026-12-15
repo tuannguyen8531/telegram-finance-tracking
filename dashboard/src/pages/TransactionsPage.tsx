@@ -72,6 +72,7 @@ export function TransactionsPage({
   onSelectTransaction,
   onAuthError,
 }: TransactionsPageProps) {
+  const [draftSearch, setDraftSearch] = useState('');
   const [search, setSearch] = useState('');
   const [filterMonth, setFilterMonth] = useState(initialFilter?.month ?? '');
   const [fromDate, setFromDate] = useState(initialFilter?.fromDate ?? '');
@@ -89,6 +90,7 @@ export function TransactionsPage({
 
   useEffect(() => {
     if (!initialFilter) return;
+    setDraftSearch('');
     setSearch('');
     setWalletId('');
     setFilterMonth(initialFilter.month ?? '');
@@ -103,6 +105,8 @@ export function TransactionsPage({
   const loadPage = useCallback(
     async (targetCursor: number, signal?: AbortSignal) => {
       setLoading(true);
+      setPage(null);
+      setExportNotice(null);
       setError(null);
 
       const params = new URLSearchParams();
@@ -120,6 +124,7 @@ export function TransactionsPage({
           `/api/transactions?${params.toString()}`,
           signal,
         );
+        if (signal?.aborted) return;
         if (!res.ok) {
           if (res.kind === 'expired' || res.kind === 'forbidden' || res.kind === 'unconfigured') {
             onAuthError(res.kind);
@@ -155,6 +160,7 @@ export function TransactionsPage({
   };
 
   const resetFilters = () => {
+    setDraftSearch('');
     setSearch('');
     setFilterMonth('');
     setFromDate('');
@@ -203,7 +209,7 @@ export function TransactionsPage({
     URL.revokeObjectURL(objectUrl);
 
     if (res.truncated) {
-      setExportNotice(`Đã xuất ${res.count.toLocaleString('vi-VN')} dòng (giới hạn tối đa mỗi lần xuất).`);
+      setExportNotice(`Đã xuất ${res.count.toLocaleString('vi-VN')} giao dịch mới nhất.`);
     } else {
       setExportNotice(`Đã xuất ${res.count.toLocaleString('vi-VN')} giao dịch ra tệp ${res.filename}.`);
     }
@@ -243,7 +249,7 @@ export function TransactionsPage({
     return groups;
   }, [page]);
 
-  const hasActiveFilters = Boolean(search.trim() || fromDate || toDate || walletId || categoryId || type);
+  const hasActiveFilters = Boolean(draftSearch || search.trim() || fromDate || toDate || walletId || categoryId || type);
   const pageItemsCount = page?.items.length ?? 0;
 
   return (
@@ -524,8 +530,15 @@ export function TransactionsPage({
           </label>
         </div>
 
-        {/* Part 3: Search Row (matching finance-tracker .filter-search) */}
-        <div className="flex flex-wrap items-end gap-3">
+        <form
+          className="flex flex-wrap items-end gap-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            setSearch(draftSearch.trim());
+            setCursor(0);
+            setExportNotice(null);
+          }}
+        >
           <label className="flex-1 min-w-[220px] flex flex-col gap-1.5 text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
             <span>Tìm trong ghi chú</span>
             <div className="relative">
@@ -535,11 +548,8 @@ export function TransactionsPage({
               />
               <input
                 type="search"
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  setCursor(0);
-                }}
+                value={draftSearch}
+                onChange={(e) => setDraftSearch(e.target.value)}
                 placeholder="Ví dụ: cà phê, tiền nhà, lương..."
                 className="w-full min-h-10 rounded-xl border pl-9 pr-3 py-2 text-sm"
                 style={{
@@ -550,6 +560,14 @@ export function TransactionsPage({
               />
             </div>
           </label>
+
+          <button
+            type="submit"
+            className="min-h-10 px-4 rounded-xl border text-xs font-semibold cursor-pointer"
+            style={{ backgroundColor: 'var(--accent-subtle)', borderColor: 'var(--accent-border)', color: 'var(--accent)' }}
+          >
+            Tìm kiếm
+          </button>
 
           {hasActiveFilters && (
             <button
@@ -571,7 +589,7 @@ export function TransactionsPage({
             type="button"
             onClick={() => void handleExportCsv()}
             disabled={exporting}
-            title="Xuất danh sách giao dịch theo bộ lọc hiện tại ra tệp CSV (giữ nguyên số liệu thật)"
+            title="Xuất tối đa 3.000 giao dịch theo bộ lọc đã áp dụng ra tệp CSV (giữ nguyên số liệu thật)"
             className="min-h-10 px-4 rounded-xl border inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             style={{
               backgroundColor: 'var(--accent-subtle)',
@@ -582,7 +600,13 @@ export function TransactionsPage({
             <Download className={`w-3.5 h-3.5 ${exporting ? 'animate-pulse' : ''}`} />
             {exporting ? 'Đang xuất...' : 'Xuất CSV'}
           </button>
-        </div>
+        </form>
+
+        {draftSearch.trim() !== search && (
+          <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+            Nhấn Enter hoặc Tìm kiếm để áp dụng từ khóa cho danh sách và tệp CSV.
+          </p>
+        )}
 
         {exportNotice && (
           <p className="text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>
@@ -597,6 +621,7 @@ export function TransactionsPage({
         <p className="text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>
           {loading
             ? 'Đang tải...'
+            : !page ? 'Chưa tải được giao dịch.'
             : isSingleDay
               ? `Ngày ${formatDateVi(fromDate)} · ${pageItemsCount} giao dịch trên trang này`
               : `${pageItemsCount} giao dịch trên trang này`}
@@ -628,7 +653,7 @@ export function TransactionsPage({
             />
           ))}
         </div>
-      ) : dayGroups.length === 0 ? (
+      ) : !page ? null : dayGroups.length === 0 ? (
         <div
           className="rounded-2xl border border-dashed py-12 px-6 text-center space-y-2"
           style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}

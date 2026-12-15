@@ -3,6 +3,7 @@ import { budgetMeta, formatMonthLabel, formatVnd, openNativePicker, shiftMonth }
 import type { BudgetsData } from '../types';
 
 interface BudgetsPageProps {
+  loading: boolean;
   data: BudgetsData | null;
   totalExpense: number;
   month: string;
@@ -12,6 +13,7 @@ interface BudgetsPageProps {
 }
 
 export function BudgetsPage({
+  loading,
   data,
   totalExpense,
   month,
@@ -88,16 +90,16 @@ export function BudgetsPage({
           )}
         </div>
 
-        <div className="flex items-center gap-2 text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+        {data && <div className="flex items-center gap-2 text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>
           <Calendar className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
           <span>
             {monthLabel} · Đã chi <strong style={{ color: 'var(--text-primary)' }}>{formatVnd(totalExpense, hideAmounts)}</strong> · Không tính thu nhập/chuyển tiền
           </span>
-        </div>
+        </div>}
       </div>
 
       {/* Budget Card Grid (matching finance-tracker .card-grid + .budget-card) */}
-      {items.length === 0 ? (
+      {!data ? (loading ? <p role="status">Đang tải ngân sách...</p> : null) : items.length === 0 ? (
         <div
           className="rounded-2xl border border-dashed py-12 px-6 text-center space-y-2"
           style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}

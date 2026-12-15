@@ -98,6 +98,7 @@ export interface OverviewData {
   timezone: string;
   updatedAt: string;
   totalAssets: number;
+  wallets: WalletsData;
   archivedBalanceDiff: number;
   summary: {
     totalIncome: number;
