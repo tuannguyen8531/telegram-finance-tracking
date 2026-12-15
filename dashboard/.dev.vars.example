@@ -3,3 +3,8 @@
 ACCESS_TEAM_DOMAIN=your-team.cloudflareaccess.com
 ACCESS_AUD=your-cloudflare-access-application-aud-tag
 ACCESS_ALLOWED_EMAIL=you@example.com
+
+# Optional. Only configure with an isolated test D1 and test credentials locally.
+# BACKUP_ACCOUNT_ID=
+# BACKUP_DATABASE_ID=
+# D1_EXPORT_TOKEN=

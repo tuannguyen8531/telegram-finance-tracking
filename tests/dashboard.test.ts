@@ -270,6 +270,42 @@ describe('Dashboard Worker Access & Local D1', () => {
     expect(jwksFetcher).toHaveBeenCalledTimes(2);
   });
 
+  it('protects backup data and mutations with Access, same-origin JSON and a custom header', async () => {
+    const app = createDashboardApp({
+      jwksFetcher: vi.fn(async () => ({ keys: [key1.publicJwk] })),
+    });
+    const origin = 'https://finance-dashboard.example.workers.dev';
+    const token = await signJwt(key1);
+    const env = baseEnv({ DB: db });
+    const headers = {
+      'Cf-Access-Jwt-Assertion': token, Origin: origin,
+      'X-Backup-Request': '1', 'Content-Type': 'application/json',
+    };
+    const call = (path: string, method: string, h: Record<string, string>) =>
+      app.fetch(new Request(origin + '/api/backups' + path, { method, headers: h }), env);
+    for (const path of ['', '/abc/pending', '/abc/sql', '/abc/sha256']) {
+      expect((await call(path, 'GET', {})).status).toBe(401);
+      expect((await call(path, 'GET', {
+        'Cf-Access-Jwt-Assertion': await signJwt(key1, { email: 'wrong@example.org' }),
+      })).status).toBe(403);
+    }
+    for (const path of ['', '/abc/advance']) {
+      expect((await call(path, 'POST', {})).status).toBe(401);
+      const invalidHeaders: Record<string, string>[] = [
+        { Origin: 'https://foreign.example' }, { Origin: '' }, { 'Sec-Fetch-Site': 'cross-site' },
+        { 'Content-Type': 'text/plain' }, { 'X-Backup-Request': '' },
+      ];
+      for (const bad of invalidHeaders) {
+        expect((await call(path, 'POST', { ...headers, ...bad })).status).toBe(403);
+      }
+      expect((await call(path, 'POST', headers)).status).toBe(503);
+    }
+    expect((await call('/abc/sql', 'POST', headers)).status).toBe(405);
+    const res = await call('', 'GET', headers);
+    expect(res.headers.get('Cache-Control')).toContain('no-store');
+    expect(await res.json()).toMatchObject({ error: 'BACKUP_NOT_CONFIGURED' });
+  });
+
   it('rejects write methods with 405 and unknown /api routes with JSON 404', async () => {
     const app = createDashboardApp({
       jwksFetcher: vi.fn(async () => ({ keys: [key1.publicJwk] })),

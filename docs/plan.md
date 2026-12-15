@@ -152,3 +152,9 @@ telegram-finance-tracking/
   - [x] Bảo vệ API bằng Cloudflare Access, dùng chung D1 với Bot. Xem tổng quan, giao dịch, ví, danh mục và ngân sách.
   - [x] So sánh kỳ, xem giao dịch theo danh mục và xuất tối đa 3.000 giao dịch mỗi tệp CSV.
   - [ ] Đối soát với Telegram và đo CPU, số dòng D1 đọc trên Cloudflare Free trước khi cân nhắc mở quyền ghi.
+- **[Sao lưu toàn bộ D1 vào R2](r2-backup.md) (đã phát hành Dashboard production)**
+  - [x] Thử nghiệm D1 → R2, điều phối tác vụ và giữ 7 ngày sao lưu thành công gần nhất trên Worker thử nghiệm.
+  - [x] Dashboard tính SHA-256 trong trình duyệt, R2 kiểm tra khi ghi. Tải SQL và SHA-256 qua API bảo vệ bằng Access.
+  - [x] Cấu hình secret và kiểm tra Access khi chưa đăng nhập trên Dashboard production.
+  - [x] Đã phục hồi thử bản đầu tiên tải qua Dashboard production và đối chiếu với SQL dự phòng trước deploy.
+  - [ ] Kiểm chứng phục hồi và giới hạn Workers Free trước khi cân nhắc bật lịch tháng.
