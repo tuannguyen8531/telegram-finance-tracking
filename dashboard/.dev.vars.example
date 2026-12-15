@@ -1,0 +1,5 @@
+# Cloudflare Access verification settings for finance-dashboard
+# Required in production (missing values fail closed with HTTP 503)
+ACCESS_TEAM_DOMAIN=your-team.cloudflareaccess.com
+ACCESS_AUD=your-cloudflare-access-application-aud-tag
+ACCESS_ALLOWED_EMAIL=you@example.com

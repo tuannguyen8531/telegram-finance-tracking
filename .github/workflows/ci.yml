@@ -18,5 +18,7 @@ jobs:
       - run: npm ci
       - run: npm run cf-typegen
       - run: npm run typecheck
+      - run: npm run typecheck:dashboard
+      - run: npm run build:dashboard
       - run: npm run db:migrate:local
       - run: npm test

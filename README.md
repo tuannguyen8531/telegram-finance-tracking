@@ -7,6 +7,7 @@
 - [Kế hoạch & đặc tả nghiệp vụ](docs/plan.md)
 - [Thiết kế cơ sở dữ liệu D1](docs/database.md)
 - [Phase 2.5 — Kiểm thử, phục hồi và ghi sổ tiếng Việt](docs/phase-2.5.md)
+- [Phase 3 — Web Dashboard trên Worker riêng](docs/phase-3.md)
 - [Sao lưu D1 thủ công và kiểm tra bản phục hồi](docs/backup-restore.md)
 
 ## Tính năng hiện có (Phase 1 – Phase 2.5)

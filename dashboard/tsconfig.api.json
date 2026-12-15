@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2022"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "isolatedModules": true,
+    "types": ["../worker-configuration.d.ts"]
+  },
+  "include": ["api/**/*.ts", "../src/db/**/*.ts", "../src/utils/**/*.ts", "../src/errors.ts", "../src/types.ts"]
+}

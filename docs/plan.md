@@ -148,5 +148,7 @@ telegram-finance-tracking/
   - [x] Đọc ảnh chụp hóa đơn / biên lai chuyển khoản (OCR) bằng Workers AI Vision (`@cf/google/gemma-4-26b-a4b-it`, hỗ trợ kèm caption, xử lý nền `waitUntil`, nút sửa nhanh & reply-to-edit).
   - [x] Giao dịch định kỳ hàng tháng (`/recurring`) & tự động gửi báo cáo + backup CSV đầu tháng bằng Cloudflare Cron Triggers (`0 1 * * *`).
   - [x] Import dữ liệu từ CSV sao lưu (gửi tệp `.csv` vào Bot) và mẫu giao dịch nhanh 1 chạm (`/quick`).
-- **Phase 3 — Web Dashboard (tùy chọn khi có nhu cầu):**
-  - Bổ sung giao diện Web đọc/ghi chung cơ sở dữ liệu D1 hiện tại (xem biểu đồ xu hướng, quản trị trực quan, xuất `.xlsx` nhiều sheet ngay trên trình duyệt) và bảo vệ bằng Cloudflare Access (Zero Trust).
+- **[Phase 3 — Web Dashboard trên Worker riêng](phase-3.md) (đã triển khai bản chỉ đọc)**
+  - [x] Bảo vệ API bằng Cloudflare Access, dùng chung D1 với Bot. Xem tổng quan, giao dịch, ví, danh mục và ngân sách.
+  - [x] So sánh kỳ, xem giao dịch theo danh mục và xuất tối đa 3.000 giao dịch mỗi tệp CSV.
+  - [ ] Đối soát với Telegram và đo CPU, số dòng D1 đọc trên Cloudflare Free trước khi cân nhắc mở quyền ghi.
