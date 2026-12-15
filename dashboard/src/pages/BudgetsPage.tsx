@@ -125,7 +125,7 @@ export function BudgetsPage({
         {data && <div className="flex items-center gap-2 text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>
           <Calendar className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
           <span>
-            {monthLabel} · Đã chi <strong style={{ color: 'var(--text-primary)' }}>{formatVnd(totalExpense, hideAmounts)}</strong> · Không tính thu nhập/chuyển tiền
+            {monthLabel} · Đã chi <strong style={{ color: 'var(--text-primary)' }}>{formatVnd(totalExpense, hideAmounts)}</strong>
           </span>
         </div>}
       </div>

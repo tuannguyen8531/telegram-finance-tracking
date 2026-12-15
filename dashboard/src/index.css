@@ -1,35 +1,91 @@
 @import "tailwindcss";
 
 :root {
-  --bg-page: #f3f5fa;
+  --bg-page: #f7f9fc;
   --bg-card: #ffffff;
-  --bg-elevated: #f1f5f9;
-  --border-subtle: rgba(15, 23, 42, 0.09);
+  --bg-elevated: #f3f6fa;
+  --border-subtle: rgba(15, 23, 42, 0.07);
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -16px rgba(15, 23, 42, 0.12);
   --text-primary: #0f172a;
-  --text-secondary: #475569;
-  --accent: #059669;
-  --accent-subtle: rgba(16, 185, 129, 0.12);
-  --accent-border: rgba(16, 185, 129, 0.32);
-  --income: #047857;
-  --expense: #e11d48;
-  --transfer: #0d9488;
+  --text-secondary: #64748b;
+  --accent: #2563eb;
+  --accent-bright: #3b82f6;
+  --accent-subtle: #eff6ff;
+  --accent-border: rgba(37, 99, 235, 0.26);
+  --income: #059669;
+  --income-soft: #eafbf2;
+  --expense: #e5533d;
+  --expense-soft: #fff1ed;
+  --transfer: #0284c7;
+  --transfer-soft: #eef6ff;
   --warning: #b45309;
+
+  /* Sidebar */
+  --sidebar-bg: #11151c;
+  --sidebar-text: #94a3b8;
+  --sidebar-active: #ffffff;
+  --sidebar-brand: #3b82f6;
+
+  /* Pastel KPI cards */
+  --kpi-amber-bg: #fef7e6;
+  --kpi-amber-icon: #f5b942;
+  --kpi-mint-bg: #eafbf2;
+  --kpi-mint-icon: #22c55e;
+  --kpi-coral-bg: #fff1ed;
+  --kpi-coral-icon: #fb7155;
+  --kpi-sky-bg: #eef5ff;
+  --kpi-sky-icon: #3b82f6;
+
+  /* Featured wallet card */
+  --hero-wallet-bg: linear-gradient(135deg, #3b82f6 0%, #2563eb 55%, #1d4ed8 100%);
+  --hero-wallet-text: #ffffff;
+  --hero-wallet-muted: rgba(255, 255, 255, 0.82);
+
+  /* Chart dark floating tooltip */
+  --tooltip-bg: #11151c;
+  --tooltip-text: #ffffff;
 }
 
 html.dark {
-  --bg-page: #0b0d12;
-  --bg-card: #12151d;
-  --bg-elevated: #181d28;
+  --bg-page: #0b0e14;
+  --bg-card: #121620;
+  --bg-elevated: #191f2d;
   --border-subtle: rgba(255, 255, 255, 0.08);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.25);
   --text-primary: #f8fafc;
   --text-secondary: #94a3b8;
-  --accent: #10b981;
-  --accent-subtle: rgba(16, 185, 129, 0.16);
-  --accent-border: rgba(52, 211, 153, 0.32);
+  --accent: #60a5fa;
+  --accent-bright: #60a5fa;
+  --accent-subtle: rgba(59, 130, 246, 0.16);
+  --accent-border: rgba(96, 165, 250, 0.34);
   --income: #34d399;
+  --income-soft: rgba(16, 185, 129, 0.14);
   --expense: #fb7185;
-  --transfer: #2dd4bf;
+  --expense-soft: rgba(251, 113, 133, 0.14);
+  --transfer: #38bdf8;
+  --transfer-soft: rgba(56, 189, 248, 0.14);
   --warning: #fbbf24;
+
+  --sidebar-bg: #080a0f;
+  --sidebar-text: #64748b;
+  --sidebar-active: #ffffff;
+  --sidebar-brand: #3b82f6;
+
+  --kpi-amber-bg: rgba(245, 185, 66, 0.11);
+  --kpi-amber-icon: #f5b942;
+  --kpi-mint-bg: rgba(52, 211, 153, 0.11);
+  --kpi-mint-icon: #34d399;
+  --kpi-coral-bg: rgba(251, 113, 85, 0.11);
+  --kpi-coral-icon: #fb7155;
+  --kpi-sky-bg: rgba(59, 130, 246, 0.11);
+  --kpi-sky-icon: #60a5fa;
+
+  --hero-wallet-bg: linear-gradient(135deg, #1e40af 0%, #2563eb 55%, #3b82f6 100%);
+  --hero-wallet-text: #ffffff;
+  --hero-wallet-muted: rgba(255, 255, 255, 0.80);
+
+  --tooltip-bg: #1e293b;
+  --tooltip-text: #f8fafc;
 }
 
 body {
@@ -42,8 +98,23 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+.surface-card {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-card);
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+.recharts-wrapper:focus,
+.recharts-wrapper:focus-visible,
+.recharts-surface:focus,
+.recharts-surface:focus-visible,
+.recharts-wrapper *:focus,
+.recharts-wrapper *:focus-visible {
+  outline: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

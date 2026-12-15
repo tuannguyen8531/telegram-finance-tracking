@@ -4,7 +4,6 @@ import {
   ArrowLeftRight,
   Eye,
   EyeOff,
-  Landmark,
   LayoutDashboard,
   Moon,
   PiggyBank,
@@ -286,58 +285,130 @@ export function App() {
     navigateTab('transactions');
   };
 
+  const handleSelectWallet = (walletId: string) => {
+    setTxFilterPreset({
+      fromDate: '',
+      toDate: '',
+      walletId,
+      nonce: Date.now(),
+    });
+    setDrilledFromOverview(false);
+    navigateTab('transactions');
+  };
+
   const currentLedgerMonth = overview?.currentMonth ?? defaultCurrentMonth();
   const currentLedgerToday = overview?.today ?? defaultTodayIso();
   const activeNav = NAV_ITEMS.find((item) => item.id === activeTab) ?? NAV_ITEMS[0]!;
 
   return (
-    <div className="min-h-screen">
-      <div className="max-w-[1560px] mx-auto px-3 sm:px-5 pb-24 md:pb-16">
-        {/* Tier 1 & 2: Fixed-position Sticky Header Shell (Zero vertical shift on scroll) */}
-        <header className="sticky top-0 z-30 mb-5 pointer-events-none">
-          {/* Tier 1: Command Topbar */}
-          <div className="pt-3.5 pointer-events-auto" style={{ backgroundColor: 'var(--bg-page)' }}>
-            <div
-              className="rounded-2xl border px-3.5 sm:px-5 py-2.5 flex items-center justify-between gap-3"
-              style={{
-                backgroundColor: 'var(--bg-card)',
-                borderColor: 'var(--border-subtle)',
-              }}
-            >
-            {/* Left: Brand */}
-            <div className="flex items-center gap-3 min-w-0">
-              <div
-                className="w-9 h-9 rounded-xl border flex items-center justify-center shrink-0"
+    <div className="min-h-screen flex">
+      {/* Desktop Left Dark Icon Sidebar (matching bright modern finance dashboard) */}
+      <aside
+        aria-label="Điều hướng chính"
+        className="hidden md:flex fixed inset-y-0 left-0 z-40 w-[76px] flex-col items-center py-6 justify-between"
+        style={{ backgroundColor: 'var(--sidebar-bg)' }}
+      >
+        {/* Top Brand Mark */}
+        <button
+          type="button"
+          onClick={() => navigateTab('overview')}
+          title="Finance Tracker"
+          aria-label="Finance Tracker — Tổng quan"
+          className="w-11 h-11 rounded-2xl overflow-hidden cursor-pointer transition-transform hover:scale-105 ring-1 ring-white/15"
+        >
+          <img
+            src="/app-icon.jpg"
+            alt="Finance Tracker"
+            className="w-full h-full object-cover"
+          />
+        </button>
+
+        {/* Center Navigation Icons */}
+        <nav className="flex flex-col items-center gap-3 w-full">
+          {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+            const active = activeTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => navigateTab(id)}
+                aria-current={active ? 'page' : undefined}
+                aria-label={label}
+                title={label}
+                className="relative w-full h-11 flex items-center justify-center cursor-pointer transition-colors"
                 style={{
-                  backgroundColor: 'var(--accent-subtle)',
-                  borderColor: 'var(--accent-border)',
-                  color: 'var(--accent)',
+                  color: active ? 'var(--sidebar-active)' : 'var(--sidebar-text)',
                 }}
-                aria-hidden="true"
               >
-                <Landmark className="w-4.5 h-4.5" />
+                {active && (
+                  <span
+                    className="absolute left-2.5 w-1.5 h-1.5 rounded-full"
+                    style={{ backgroundColor: 'var(--sidebar-brand)' }}
+                    aria-hidden="true"
+                  />
+                )}
+                <span
+                  className="w-10 h-10 rounded-xl flex items-center justify-center transition-colors"
+                  style={{
+                    backgroundColor: active ? 'rgba(255, 255, 255, 0.10)' : 'transparent',
+                  }}
+                >
+                  <Icon className="w-5 h-5" />
+                </span>
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Bottom Theme Shortcut */}
+        <button
+          type="button"
+          onClick={toggleTheme}
+          aria-label={isDark ? 'Chuyển chế độ sáng' : 'Chuyển chế độ tối'}
+          title={isDark ? 'Chuyển chế độ sáng' : 'Chuyển chế độ tối'}
+          className="w-10 h-10 rounded-xl flex items-center justify-center cursor-pointer transition-colors hover:bg-white/10"
+          style={{ color: 'var(--sidebar-text)' }}
+        >
+          {isDark ? <Sun className="w-4.5 h-4.5" /> : <Moon className="w-4.5 h-4.5" />}
+        </button>
+      </aside>
+
+      {/* Main Workspace Area */}
+      <div className="flex-1 min-w-0 md:pl-[76px]">
+        <div className="max-w-[1440px] mx-auto px-3.5 sm:px-6 lg:px-8 pb-24 md:pb-12">
+          {/* Clean Sticky Topbar */}
+          <header
+            className="sticky top-0 z-30 py-3.5 sm:py-5 mb-2 flex items-center justify-between gap-3"
+            style={{ backgroundColor: 'var(--bg-page)' }}
+          >
+            {/* Left: Mobile Brand / Desktop Page Title */}
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="md:hidden w-9 h-9 rounded-xl overflow-hidden shrink-0 ring-1 ring-black/10 dark:ring-white/15">
+                <img
+                  src="/app-icon.jpg"
+                  alt="Finance Tracker"
+                  className="w-full h-full object-cover"
+                />
               </div>
               <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="text-sm sm:text-base font-bold tracking-tight truncate">
-                    Finance Tracker
-                  </span>
-                </div>
-                <p className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }}>
-                  Quản lý thu chi cá nhân
+                <h1 className="text-lg sm:text-2xl font-bold tracking-tight truncate">
+                  <span className="md:hidden">Finance Tracker</span>
+                  <span className="hidden md:inline">{activeNav.label}</span>
+                </h1>
+                <p className="hidden md:block text-xs truncate mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+                  {activeNav.description}
+                </p>
+                <p className="md:hidden text-[11px] truncate" style={{ color: 'var(--text-secondary)' }}>
+                  {activeNav.label}
                 </p>
               </div>
             </div>
 
-            {/* Center: Solar & Lunar Date Dock (Desktop) */}
+            {/* Center: Solar & Lunar Date Pill (Desktop) */}
             <div
-              className="hidden lg:inline-flex items-center gap-2.5 px-4 py-1.5 rounded-full border text-xs tabular-nums"
+              className="hidden lg:inline-flex items-center gap-2.5 px-4 py-2 rounded-full text-xs tabular-nums surface-card"
               title={overview ? `Cập nhật lúc ${formatTimestampVi(overview.updatedAt)}` : 'Đang đồng bộ...'}
-              style={{
-                backgroundColor: 'var(--bg-elevated)',
-                borderColor: 'var(--border-subtle)',
-                color: 'var(--text-secondary)',
-              }}
+              style={{ color: 'var(--text-secondary)' }}
             >
               <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>
                 {formatDateVi(currentLedgerToday)}
@@ -350,16 +421,16 @@ export function App() {
               )}
             </div>
 
-            {/* Right: Privacy, Theme, Refresh (icon-only with hover tooltips) */}
-            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {/* Right: Circular Action Buttons (Privacy, Theme, Refresh) */}
+            <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={togglePrivacy}
                 aria-label={hideAmounts ? 'Hiện số tiền' : 'Ẩn số tiền'}
                 title={hideAmounts ? 'Hiện số tiền' : 'Ẩn số tiền'}
-                className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl border flex items-center justify-center cursor-pointer transition-opacity hover:opacity-85"
+                className="w-10 h-10 rounded-full flex items-center justify-center cursor-pointer transition-opacity hover:opacity-85 surface-card"
                 style={{
-                  backgroundColor: hideAmounts ? 'var(--accent-subtle)' : 'var(--bg-elevated)',
+                  backgroundColor: hideAmounts ? 'var(--accent-subtle)' : 'var(--bg-card)',
                   borderColor: hideAmounts ? 'var(--accent-border)' : 'var(--border-subtle)',
                   color: hideAmounts ? 'var(--accent)' : 'var(--text-secondary)',
                 }}
@@ -372,12 +443,8 @@ export function App() {
                 onClick={toggleTheme}
                 aria-label={isDark ? 'Chuyển chế độ sáng' : 'Chuyển chế độ tối'}
                 title={isDark ? 'Chuyển chế độ sáng' : 'Chuyển chế độ tối'}
-                className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl border flex items-center justify-center cursor-pointer transition-opacity hover:opacity-85"
-                style={{
-                  backgroundColor: 'var(--bg-elevated)',
-                  borderColor: 'var(--border-subtle)',
-                  color: 'var(--text-secondary)',
-                }}
+                className="md:hidden w-10 h-10 rounded-full flex items-center justify-center cursor-pointer transition-opacity hover:opacity-85 surface-card"
+                style={{ color: 'var(--text-secondary)' }}
               >
                 {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
               </button>
@@ -388,74 +455,21 @@ export function App() {
                 disabled={loading}
                 aria-label="Tải lại số liệu"
                 title="Tải lại số liệu"
-                className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl border flex items-center justify-center cursor-pointer transition-opacity hover:opacity-85 disabled:opacity-50 disabled:cursor-not-allowed"
-                style={{
-                  backgroundColor: 'var(--bg-elevated)',
-                  borderColor: 'var(--border-subtle)',
-                  color: 'var(--text-secondary)',
-                }}
+                className="w-10 h-10 rounded-full flex items-center justify-center cursor-pointer transition-opacity hover:opacity-85 disabled:opacity-50 disabled:cursor-not-allowed surface-card"
+                style={{ color: 'var(--text-secondary)' }}
               >
                 <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
               </button>
             </div>
-          </div>
-          </div>
+          </header>
 
-          {/* Tier 2: Centered Floating Sub-Nav Pill (transparent sides, width fits pill) */}
-          <nav
-            aria-label="Điều hướng chính"
-            className="hidden md:flex items-center justify-center mt-2.5 pointer-events-none"
-          >
-            <div
-              className="inline-flex w-fit items-center gap-1 p-1.5 rounded-full border pointer-events-auto shadow-sm"
-              style={{
-                backgroundColor: 'var(--bg-card)',
-                borderColor: 'var(--border-subtle)',
-              }}
-            >
-              {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
-                const active = activeTab === id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => navigateTab(id)}
-                    aria-current={active ? 'page' : undefined}
-                    className="inline-flex items-center gap-1.5 px-2 lg:px-4 py-2 rounded-full text-sm font-semibold border cursor-pointer"
-                    style={{
-                      backgroundColor: active ? 'var(--accent-subtle)' : 'transparent',
-                      borderColor: active ? 'var(--accent-border)' : 'transparent',
-                      color: active ? 'var(--accent)' : 'var(--text-secondary)',
-                    }}
-                  >
-                    <Icon className="w-4 h-4 shrink-0" />
-                    <span>{label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </nav>
-        </header>
-
-        {/* Tier 3: Workspace Main Content */}
-        <main className="md:px-5 space-y-5">
-          {/* Workspace Header */}
-          <div
-            className="flex flex-wrap items-end justify-between gap-3 pb-4 border-b"
-            style={{ borderColor: 'var(--border-subtle)' }}
-          >
-            <div>
-              <h1 className="text-2xl font-bold tracking-tight">{activeNav.label}</h1>
-              <p className="text-sm mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-                {activeNav.description}
-              </p>
-            </div>
+          {/* Main Content */}
+          <main className="space-y-5">
             {overview && !showingBackups && (
-              <p className="text-xs tabular-nums lg:hidden" style={{ color: 'var(--text-secondary)' }}>
+              <p className="text-xs tabular-nums md:hidden -mt-2" style={{ color: 'var(--text-secondary)' }}>
                 Cập nhật: {formatTimestampVi(overview.updatedAt)}
               </p>
             )}
-          </div>
 
           {authError === 'expired' && (
             <section
@@ -568,7 +582,11 @@ export function App() {
               )}
 
               {activeTab === 'wallets' && (
-                <WalletsPage wallets={wallets} hideAmounts={hideAmounts} />
+                <WalletsPage
+                  wallets={wallets}
+                  hideAmounts={hideAmounts}
+                  onSelectWallet={handleSelectWallet}
+                />
               )}
 
               {showingBackups && <BackupsPage key={refreshKey} onAuthError={setAuthError} />}
@@ -597,7 +615,8 @@ export function App() {
               )}
             </>
           )}
-        </main>
+          </main>
+        </div>
       </div>
 
       {/* Transaction Detail Drawer */}

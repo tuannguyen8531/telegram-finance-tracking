@@ -33,6 +33,7 @@ export interface TransactionFilterPreset {
   fromDate: string;
   toDate: string;
   month?: string;
+  walletId?: string;
   categoryId?: string;
   type?: '' | TransactionType;
   nonce: number;
@@ -77,7 +78,7 @@ export function TransactionsPage({
   const [filterMonth, setFilterMonth] = useState(initialFilter?.month ?? '');
   const [fromDate, setFromDate] = useState(initialFilter?.fromDate ?? '');
   const [toDate, setToDate] = useState(initialFilter?.toDate ?? '');
-  const [walletId, setWalletId] = useState('');
+  const [walletId, setWalletId] = useState(initialFilter?.walletId ?? '');
   const [categoryId, setCategoryId] = useState(initialFilter?.categoryId ?? '');
   const [type, setType] = useState<'' | TransactionType>(initialFilter?.type ?? '');
   const [cursor, setCursor] = useState<number>(0);
@@ -92,7 +93,7 @@ export function TransactionsPage({
     if (!initialFilter) return;
     setDraftSearch('');
     setSearch('');
-    setWalletId('');
+    setWalletId(initialFilter.walletId ?? '');
     setFilterMonth(initialFilter.month ?? '');
     setFromDate(initialFilter.fromDate);
     setToDate(initialFilter.toDate);
@@ -269,15 +270,12 @@ export function TransactionsPage({
         </button>
       )}
 
-      {/* Unified Filter Panel (matching finance-tracker .filters) */}
-      <section
-        className="rounded-2xl border p-4 sm:p-5 space-y-4"
-        style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
-      >
-        {/* Part 1: Quick Date Filter Box (.filter-quick-date) */}
+      {/* Unified Filter Panel */}
+      <section className="rounded-3xl p-4 sm:p-6 space-y-4 surface-card">
+        {/* Part 1: Quick Date Filter Box */}
         <div
-          className="rounded-xl border p-3.5 sm:p-4 space-y-3"
-          style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+          className="rounded-2xl p-3.5 sm:p-4 space-y-3"
+          style={{ backgroundColor: 'var(--bg-elevated)' }}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-2 text-sm font-semibold">
@@ -290,8 +288,13 @@ export function TransactionsPage({
           </div>
 
           <div className="flex flex-wrap items-end gap-3">
-            {/* Preset pills */}
-            <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Phím tắt ngày">
+            {/* Segmented Preset Control */}
+            <div
+              className="inline-flex flex-wrap items-center gap-1 p-1 rounded-2xl border"
+              style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
+              role="group"
+              aria-label="Phím tắt ngày"
+            >
               {[
                 { id: 'all', label: 'Tất cả', onClick: () => applyDateRange('', '') },
                 { id: 'today', label: 'Hôm nay', onClick: () => applyDateRange(today, today) },
@@ -309,11 +312,13 @@ export function TransactionsPage({
                     key={preset.id}
                     type="button"
                     onClick={preset.onClick}
-                    className="min-h-9 px-4 py-1.5 rounded-full border text-xs font-semibold cursor-pointer"
+                    className={`min-h-9 px-3.5 py-1.5 rounded-xl text-xs font-semibold cursor-pointer transition-all ${
+                      active ? '' : 'hover:bg-[var(--bg-elevated)]'
+                    }`}
                     style={{
-                      backgroundColor: active ? 'var(--accent)' : 'var(--bg-card)',
-                      borderColor: active ? 'var(--accent)' : 'var(--border-subtle)',
-                      color: active ? '#ffffff' : 'var(--text-primary)',
+                      backgroundColor: active ? 'var(--accent)' : 'transparent',
+                      color: active ? '#ffffff' : 'var(--text-secondary)',
+                      boxShadow: active ? '0 4px 12px -2px rgba(37, 99, 235, 0.35)' : undefined,
                     }}
                   >
                     {preset.label}
@@ -686,69 +691,74 @@ export function TransactionsPage({
                 </div>
               </div>
 
-              {/* Cards */}
-              <div className="space-y-2">
-                {group.items.map((tx) => {
-                  const amountColor =
-                    tx.type === 'INCOME'
-                      ? 'var(--income)'
-                      : tx.type === 'EXPENSE'
-                        ? 'var(--expense)'
-                        : 'var(--transfer)';
+              {/* Grouped Day Card matching Overview Recent Transactions */}
+              <div className="rounded-3xl px-5 sm:px-6 py-2 surface-card">
+                <div className="divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
+                  {group.items.map((tx) => {
+                    const iconBg =
+                      tx.type === 'INCOME'
+                        ? 'var(--income-soft)'
+                        : tx.type === 'EXPENSE'
+                          ? 'var(--expense-soft)'
+                          : 'var(--transfer-soft)';
+                    const amountColor =
+                      tx.type === 'INCOME'
+                        ? 'var(--income)'
+                        : tx.type === 'EXPENSE'
+                          ? 'var(--expense)'
+                          : 'var(--transfer)';
 
-                  return (
-                    <button
-                      key={tx.id}
-                      type="button"
-                      onClick={() => onSelectTransaction(tx)}
-                      className="w-full rounded-2xl border px-4 py-3.5 flex items-center gap-3.5 text-left cursor-pointer"
-                      style={{
-                        backgroundColor: 'var(--bg-card)',
-                        borderColor: 'var(--border-subtle)',
-                      }}
-                    >
-                      {/* Left 42x42 type-mark */}
-                      <div
-                        className="w-10 h-10 rounded-xl border flex items-center justify-center shrink-0"
-                        style={{
-                          backgroundColor: 'var(--bg-elevated)',
-                          borderColor: 'var(--border-subtle)',
-                          color: amountColor,
-                        }}
-                        aria-hidden="true"
+                    return (
+                      <button
+                        key={tx.id}
+                        type="button"
+                        onClick={() => onSelectTransaction(tx)}
+                        className="w-full py-3.5 flex items-center gap-3.5 text-left cursor-pointer transition-opacity hover:opacity-80"
+                        style={{ borderColor: 'var(--border-subtle)' }}
                       >
-                        {tx.type === 'INCOME' ? (
-                          <Plus className="w-4.5 h-4.5" />
-                        ) : tx.type === 'EXPENSE' ? (
-                          <Minus className="w-4.5 h-4.5" />
-                        ) : (
-                          <ArrowLeftRight className="w-4 h-4" />
-                        )}
-                      </div>
+                        <div
+                          className="w-10 h-10 rounded-full flex items-center justify-center shrink-0"
+                          style={{ backgroundColor: iconBg, color: amountColor }}
+                          aria-hidden="true"
+                        >
+                          {tx.type === 'INCOME' ? (
+                            <Plus className="w-4.5 h-4.5" />
+                          ) : tx.type === 'EXPENSE' ? (
+                            <Minus className="w-4.5 h-4.5" />
+                          ) : (
+                            <ArrowLeftRight className="w-4 h-4" />
+                          )}
+                        </div>
 
-                      {/* Middle: Title + Metadata */}
-                      <div className="min-w-0 flex-1">
-                        <p className="font-semibold text-sm truncate">
-                          {tx.note || (tx.type === 'TRANSFER' ? 'Chuyển ví' : tx.categoryName)}
-                        </p>
-                        <p className="text-xs mt-0.5 truncate" style={{ color: 'var(--text-secondary)' }}>
-                          {formatDateVi(tx.date)} · {TX_TYPE_LABELS[tx.type]} ·{' '}
-                          {tx.type === 'TRANSFER'
-                            ? `${tx.walletName} → ${tx.toWalletName}`
-                            : `${tx.categoryName} · ${tx.walletName}`}
-                        </p>
-                      </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="font-semibold text-sm truncate">
+                            {tx.note || (tx.type === 'TRANSFER' ? 'Chuyển ví' : tx.categoryName)}
+                          </p>
+                          <p className="text-xs mt-0.5 truncate" style={{ color: 'var(--text-secondary)' }}>
+                            {formatDateVi(tx.date)} ·{' '}
+                            {tx.type === 'TRANSFER'
+                              ? `${tx.walletName} → ${tx.toWalletName}`
+                              : `${tx.categoryName} · ${tx.walletName}`}
+                          </p>
+                        </div>
 
-                      {/* Right: Amount */}
-                      <span
-                        className="text-sm sm:text-base font-bold tabular-nums shrink-0 text-right"
-                        style={{ color: amountColor }}
-                      >
-                        {formatSignedAmount(tx.type, tx.amount, hideAmounts)}
-                      </span>
-                    </button>
-                  );
-                })}
+                        <span
+                          className="hidden sm:inline-flex text-[11px] font-semibold px-2.5 py-1 rounded-full shrink-0"
+                          style={{ backgroundColor: iconBg, color: amountColor }}
+                        >
+                          {TX_TYPE_LABELS[tx.type]}
+                        </span>
+
+                        <span
+                          className="text-sm font-bold tabular-nums shrink-0 text-right min-w-[92px]"
+                          style={{ color: amountColor }}
+                        >
+                          {formatSignedAmount(tx.type, tx.amount, hideAmounts)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           ))}

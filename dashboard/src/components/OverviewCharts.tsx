@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import {
+  Area,
+  AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
-  Line,
-  LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -21,6 +21,7 @@ import {
 import type { CategoryExpense, DailyTrendPoint, TrendPoint } from '../types';
 
 interface OverviewChartsProps {
+  variant?: 'trend' | 'category';
   trend: TrendPoint[];
   dailyTrend: DailyTrendPoint[];
   expenseByCategory: CategoryExpense[];
@@ -43,6 +44,7 @@ function formatAxisVnd(value: number, hideAmounts: boolean): string {
 }
 
 export default function OverviewCharts({
+  variant = 'trend',
   trend,
   dailyTrend,
   expenseByCategory,
@@ -53,303 +55,33 @@ export default function OverviewCharts({
 }: OverviewChartsProps) {
   const [mode, setMode] = useState<TrendMode>('7d');
 
-  const trendData = trend.map((pt) => ({
-    ...pt,
-    label: formatShortMonth(pt.month),
-    fullMonth: formatMonthLabel(pt.month),
-  }));
+  if (variant === 'category') {
+    const categoryChartHeight = Math.max(240, expenseByCategory.length * 36);
 
-  const dailyData = dailyTrend.map((pt) => ({
-    ...pt,
-    label: `${formatWeekdayShortVi(pt.date)} ${formatShortDayVi(pt.date)}`,
-    fullDate: formatDateVi(pt.date),
-  }));
-
-  const sevenDayExpense = dailyTrend.reduce((sum, pt) => sum + pt.expense, 0);
-  const categoryChartHeight = Math.max(280, expenseByCategory.length * 36);
-
-  return (
-    <div className="grid grid-cols-1 lg:grid-cols-[1.4fr_1fr] gap-5">
-      {/* Left (1.4fr): Toggleable 7-day daily bar chart / 6-month line chart */}
-      <section
-        className="rounded-2xl border p-5 sm:p-6 flex flex-col min-w-0 lg:h-[440px]"
-        style={{
-          backgroundColor: 'var(--bg-card)',
-          borderColor: 'var(--border-subtle)',
-        }}
-      >
-        <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
-          <div>
-            <span
-              className="text-[11px] font-bold uppercase tracking-wider"
-              style={{ color: 'var(--accent)' }}
-            >
-              Xu hướng
-            </span>
-            <h3 className="text-base font-semibold mt-0.5">
-              {mode === '7d' ? 'Chi tiêu 7 ngày gần nhất' : 'Xu hướng thu chi 6 tháng'}
-            </h3>
-            <p className="text-xs mt-0.5 tabular-nums" style={{ color: 'var(--text-secondary)' }}>
-              {mode === '7d'
-                ? `Tổng chi 7 ngày: ${formatVnd(sevenDayExpense, hideAmounts)} · chọn ngày để xem chi tiết`
-                : `Kết thúc tại tháng ${formatMonthLabel(month)}`}
-            </p>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <div
-              className="inline-flex rounded-lg border p-0.5 text-xs"
-              style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-page)' }}
-              role="group"
-              aria-label="Chọn khoảng thời gian biểu đồ"
-            >
-              <button
-                type="button"
-                onClick={() => setMode('7d')}
-                className="px-2.5 py-1 rounded-md font-medium cursor-pointer transition-colors"
-                style={{
-                  backgroundColor: mode === '7d' ? 'var(--bg-card)' : 'transparent',
-                  color: mode === '7d' ? 'var(--accent)' : 'var(--text-secondary)',
-                }}
-              >
-                7 ngày
-              </button>
-              <button
-                type="button"
-                onClick={() => setMode('6m')}
-                className="px-2.5 py-1 rounded-md font-medium cursor-pointer transition-colors"
-                style={{
-                  backgroundColor: mode === '6m' ? 'var(--bg-card)' : 'transparent',
-                  color: mode === '6m' ? 'var(--accent)' : 'var(--text-secondary)',
-                }}
-              >
-                6 tháng
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-4 text-xs mb-2">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: 'var(--income)' }} />
-            Thu nhập
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: 'var(--expense)' }} />
-            Chi tiêu
-          </span>
-        </div>
-
-        <div className="h-56 lg:flex-1 lg:min-h-0 w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            {mode === '7d' ? (
-              <BarChart
-                data={dailyData}
-                margin={{ top: 8, right: 8, left: 4, bottom: 4 }}
-                onClick={(state) => {
-                  const idx = Number(state?.activeTooltipIndex);
-                  const clicked = Number.isInteger(idx) ? dailyData[idx] : undefined;
-                  if (clicked?.date) onSelectDay(clicked.date);
-                }}
-              >
-                <CartesianGrid stroke="var(--border-subtle)" strokeDasharray="3 3" vertical={false} />
-                <XAxis
-                  dataKey="label"
-                  tick={{ fill: 'var(--text-secondary)', fontSize: 11 }}
-                  axisLine={{ stroke: 'var(--border-subtle)' }}
-                  tickLine={false}
-                />
-                <YAxis
-                  tickFormatter={(v: number) => formatAxisVnd(v, hideAmounts)}
-                  tick={{ fill: 'var(--text-secondary)', fontSize: 12 }}
-                  axisLine={false}
-                  tickLine={false}
-                  width={56}
-                />
-                <Tooltip
-                  cursor={{ fill: 'var(--accent)', fillOpacity: 0.08 }}
-                  contentStyle={{
-                    backgroundColor: 'var(--bg-card)',
-                    borderColor: 'var(--border-subtle)',
-                    borderRadius: '8px',
-                    fontSize: '12px',
-                    color: 'var(--text-primary)',
-                  }}
-                  labelFormatter={(_label, payload) => {
-                    const first = payload?.[0]?.payload as { fullDate?: string } | undefined;
-                    return first?.fullDate ? `Ngày ${first.fullDate}` : '';
-                  }}
-                  formatter={(value, name) => [
-                    formatVnd(Number(value ?? 0), hideAmounts),
-                    name === 'income' ? 'Thu nhập' : 'Chi tiêu',
-                  ]}
-                />
-                <Bar
-                  dataKey="income"
-                  fill="var(--income)"
-                  radius={[4, 4, 0, 0]}
-                  barSize={14}
-                  isAnimationActive={false}
-                  className="cursor-pointer"
-                />
-                <Bar
-                  dataKey="expense"
-                  fill="var(--expense)"
-                  radius={[4, 4, 0, 0]}
-                  barSize={14}
-                  isAnimationActive={false}
-                  className="cursor-pointer"
-                />
-              </BarChart>
-            ) : (
-              <LineChart data={trendData} margin={{ top: 8, right: 12, left: 4, bottom: 4 }}>
-                <CartesianGrid stroke="var(--border-subtle)" strokeDasharray="3 3" vertical={false} />
-                <XAxis
-                  dataKey="label"
-                  tick={{ fill: 'var(--text-secondary)', fontSize: 12 }}
-                  axisLine={{ stroke: 'var(--border-subtle)' }}
-                  tickLine={false}
-                />
-                <YAxis
-                  tickFormatter={(v: number) => formatAxisVnd(v, hideAmounts)}
-                  tick={{ fill: 'var(--text-secondary)', fontSize: 12 }}
-                  axisLine={false}
-                  tickLine={false}
-                  width={56}
-                />
-                <Tooltip
-                  cursor={{ stroke: 'var(--border-subtle)', strokeDasharray: '3 3' }}
-                  contentStyle={{
-                    backgroundColor: 'var(--bg-card)',
-                    borderColor: 'var(--border-subtle)',
-                    borderRadius: '8px',
-                    fontSize: '12px',
-                    color: 'var(--text-primary)',
-                  }}
-                  labelFormatter={(_label, payload) => {
-                    const first = payload?.[0]?.payload as { fullMonth?: string } | undefined;
-                    return first?.fullMonth ? `Tháng ${first.fullMonth}` : '';
-                  }}
-                  formatter={(value, name) => [
-                    formatVnd(Number(value ?? 0), hideAmounts),
-                    name === 'income' ? 'Thu nhập' : 'Chi tiêu',
-                  ]}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="income"
-                  stroke="var(--income)"
-                  strokeWidth={2}
-                  dot={{ r: 3, fill: 'var(--income)' }}
-                  activeDot={{ r: 5 }}
-                  isAnimationActive={false}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="expense"
-                  stroke="var(--expense)"
-                  strokeWidth={2}
-                  dot={{ r: 3, fill: 'var(--expense)' }}
-                  activeDot={{ r: 5 }}
-                  isAnimationActive={false}
-                />
-              </LineChart>
-            )}
-          </ResponsiveContainer>
-        </div>
-
-        {/* Fixed-height bottom summary strip (7-day quick-tap / 6-month summary) */}
-        <div
-          className="pt-3 mt-3 border-t shrink-0"
-          style={{ borderColor: 'var(--border-subtle)' }}
-        >
-          {mode === '7d' ? (
-            <div className="grid grid-cols-7 gap-1">
-              {dailyTrend.map((pt) => (
-                <button
-                  key={pt.date}
-                  type="button"
-                  onClick={() => onSelectDay(pt.date)}
-                  title={`Xem chi tiết ngày ${formatDateVi(pt.date)}`}
-                  className="rounded-lg border px-1 py-1.5 text-center transition-colors hover:opacity-85 cursor-pointer"
-                  style={{
-                    borderColor: 'var(--border-subtle)',
-                    backgroundColor: 'var(--bg-page)',
-                  }}
-                >
-                  <div className="text-[11px] font-medium" style={{ color: 'var(--text-secondary)' }}>
-                    {formatShortDayVi(pt.date)}
-                  </div>
-                  <div
-                    className="text-[11px] font-medium tabular-nums truncate mt-0.5"
-                    style={{ color: pt.expense > 0 ? 'var(--expense)' : 'var(--text-secondary)' }}
-                  >
-                    {pt.expense > 0 ? formatAxisVnd(pt.expense, hideAmounts) : '—'}
-                  </div>
-                </button>
-              ))}
-            </div>
-          ) : (
-            <div className="grid grid-cols-6 gap-1">
-              {trendData.map((pt) => (
-                <div
-                  key={pt.month}
-                  title={`Tháng ${pt.fullMonth}: chi ${formatVnd(pt.expense, hideAmounts)}`}
-                  className="rounded-lg border px-1 py-1.5 text-center"
-                  style={{
-                    borderColor: 'var(--border-subtle)',
-                    backgroundColor: 'var(--bg-page)',
-                  }}
-                >
-                  <div className="text-[11px] font-medium" style={{ color: 'var(--text-secondary)' }}>
-                    {pt.label}
-                  </div>
-                  <div
-                    className="text-[11px] font-medium tabular-nums truncate mt-0.5"
-                    style={{ color: pt.expense > 0 ? 'var(--expense)' : 'var(--text-secondary)' }}
-                  >
-                    {pt.expense > 0 ? formatAxisVnd(pt.expense, hideAmounts) : '—'}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </section>
-
-      {/* Right (1fr): Expense by category horizontal bar (fixed height on desktop, scrolls cleanly if many categories) */}
-      <section
-        className="rounded-2xl border p-5 sm:p-6 flex flex-col min-w-0 lg:h-[440px]"
-        style={{
-          backgroundColor: 'var(--bg-card)',
-          borderColor: 'var(--border-subtle)',
-        }}
-      >
+    return (
+      <section className="rounded-3xl p-5 sm:p-6 flex flex-col min-w-0 surface-card">
         <div className="mb-4 shrink-0">
-          <span
-            className="text-[11px] font-bold uppercase tracking-wider"
-            style={{ color: 'var(--accent)' }}
-          >
-            Phân bổ
-          </span>
-          <h3 className="text-base font-semibold mt-0.5">Phân bổ chi tiêu</h3>
+          <h3 className="text-base font-bold tracking-tight">Phân bổ chi tiêu</h3>
           <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
             Tháng {formatMonthLabel(month)} · chọn danh mục để xem chi tiết
           </p>
         </div>
 
         {expenseByCategory.length === 0 ? (
-          <div className="flex-1 flex items-center justify-center py-10 text-sm" style={{ color: 'var(--text-secondary)' }}>
+          <div
+            className="flex-1 flex items-center justify-center py-10 text-sm"
+            style={{ color: 'var(--text-secondary)' }}
+          >
             Chưa có khoản chi nào trong tháng này.
           </div>
         ) : (
-          <div className="flex-1 min-h-0 max-h-[320px] lg:max-h-none overflow-y-auto pr-1">
+          <div className="max-h-[320px] overflow-y-auto overflow-x-hidden pr-1">
             <div style={{ height: `${categoryChartHeight}px`, width: '100%' }}>
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart
                   data={expenseByCategory}
                   layout="vertical"
-                  margin={{ top: 0, right: 12, left: 0, bottom: 0 }}
+                  margin={{ top: 0, right: 12, left: -8, bottom: 0 }}
                   onClick={(state) => {
                     const idx = Number(state?.activeTooltipIndex);
                     const clicked = Number.isInteger(idx) ? expenseByCategory[idx] : undefined;
@@ -367,20 +99,24 @@ export default function OverviewCharts({
                   <YAxis
                     type="category"
                     dataKey="categoryName"
-                    width={96}
+                    width={84}
                     tick={{ fill: 'var(--text-primary)', fontSize: 12 }}
                     axisLine={false}
                     tickLine={false}
                   />
                   <Tooltip
-                    cursor={{ fill: 'var(--accent)', fillOpacity: 0.08 }}
+                    cursor={{ fill: 'var(--accent)', fillOpacity: 0.08, stroke: 'none' }}
+                    isAnimationActive={false}
+                    allowEscapeViewBox={{ x: false, y: false }}
                     contentStyle={{
-                      backgroundColor: 'var(--bg-card)',
-                      borderColor: 'var(--border-subtle)',
-                      borderRadius: '8px',
+                      backgroundColor: 'var(--tooltip-bg)',
+                      border: 'none',
+                      borderRadius: '10px',
                       fontSize: '12px',
-                      color: 'var(--text-primary)',
+                      color: 'var(--tooltip-text)',
                     }}
+                    itemStyle={{ color: 'var(--tooltip-text)' }}
+                    labelStyle={{ color: 'rgba(255,255,255,0.75)', marginBottom: '2px' }}
                     formatter={(value, _name, item) => {
                       const pct = (item?.payload as CategoryExpense | undefined)?.percent ?? 0;
                       return [
@@ -391,10 +127,11 @@ export default function OverviewCharts({
                   />
                   <Bar
                     dataKey="total"
-                    fill="var(--accent)"
-                    radius={[0, 4, 4, 0]}
-                    barSize={16}
+                    fill="var(--accent-bright)"
+                    radius={[0, 8, 8, 0]}
+                    barSize={14}
                     isAnimationActive={false}
+                    activeBar={false}
                     className="cursor-pointer"
                   />
                 </BarChart>
@@ -403,6 +140,271 @@ export default function OverviewCharts({
           </div>
         )}
       </section>
-    </div>
+    );
+  }
+
+  const trendData = trend.map((pt) => ({
+    ...pt,
+    label: formatShortMonth(pt.month),
+    fullMonth: formatMonthLabel(pt.month),
+  }));
+
+  const dailyData = dailyTrend.map((pt) => ({
+    ...pt,
+    label: `${formatWeekdayShortVi(pt.date)} ${formatShortDayVi(pt.date)}`,
+    fullDate: formatDateVi(pt.date),
+  }));
+
+  const sevenDayExpense = dailyTrend.reduce((sum, pt) => sum + pt.expense, 0);
+
+  return (
+    <section className="rounded-3xl p-5 sm:p-6 flex flex-col min-w-0 lg:h-[420px] surface-card">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-3 shrink-0">
+        <div>
+          <h3 className="text-base font-bold tracking-tight">
+            {mode === '7d' ? 'Xu hướng 7 ngày' : 'Xu hướng 6 tháng'}
+          </h3>
+          <p className="text-xs mt-0.5 tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+            {mode === '7d'
+              ? `Tổng chi 7 ngày: ${formatVnd(sevenDayExpense, hideAmounts)} · chọn ngày để xem chi tiết`
+              : `Kết thúc tại tháng ${formatMonthLabel(month)}`}
+          </p>
+        </div>
+
+        {/* Radio-style period switcher matching bright finance dashboard */}
+        <div className="flex items-center gap-4 text-xs" role="group" aria-label="Chọn khoảng thời gian biểu đồ">
+          {(
+            [
+              { id: '7d', label: '7 ngày' },
+              { id: '6m', label: '6 tháng' },
+            ] as const
+          ).map((item) => {
+            const active = mode === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setMode(item.id)}
+                className="inline-flex items-center gap-1.5 font-semibold cursor-pointer transition-colors"
+                style={{ color: active ? 'var(--text-primary)' : 'var(--text-secondary)' }}
+              >
+                <span
+                  className="w-3.5 h-3.5 rounded-full border-2 flex items-center justify-center"
+                  style={{ borderColor: active ? 'var(--accent-bright)' : 'var(--border-subtle)' }}
+                  aria-hidden="true"
+                >
+                  {active && (
+                    <span
+                      className="w-1.5 h-1.5 rounded-full"
+                      style={{ backgroundColor: 'var(--accent-bright)' }}
+                    />
+                  )}
+                </span>
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="flex items-center gap-4 text-xs mb-2 shrink-0" style={{ color: 'var(--text-secondary)' }}>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: 'var(--income)' }} />
+          Thu nhập
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: 'var(--expense)' }} />
+          Chi tiêu
+        </span>
+      </div>
+
+      <div className="h-56 lg:flex-1 lg:min-h-0 w-full">
+        <ResponsiveContainer width="100%" height="100%">
+          {mode === '7d' ? (
+            <BarChart
+              data={dailyData}
+              margin={{ top: 8, right: 8, left: 0, bottom: 4 }}
+              onClick={(state) => {
+                const idx = Number(state?.activeTooltipIndex);
+                const clicked = Number.isInteger(idx) ? dailyData[idx] : undefined;
+                if (clicked?.date) onSelectDay(clicked.date);
+              }}
+            >
+              <CartesianGrid stroke="var(--border-subtle)" strokeDasharray="3 3" vertical={false} />
+              <XAxis
+                dataKey="label"
+                tick={{ fill: 'var(--text-secondary)', fontSize: 11 }}
+                axisLine={false}
+                tickLine={false}
+              />
+              <YAxis
+                tickFormatter={(v: number) => formatAxisVnd(v, hideAmounts)}
+                tick={{ fill: 'var(--text-secondary)', fontSize: 11 }}
+                axisLine={false}
+                tickLine={false}
+                width={52}
+              />
+              <Tooltip
+                cursor={{ fill: 'var(--accent)', fillOpacity: 0.08, stroke: 'none' }}
+                contentStyle={{
+                  backgroundColor: 'var(--tooltip-bg)',
+                  border: 'none',
+                  borderRadius: '10px',
+                  fontSize: '12px',
+                  color: 'var(--tooltip-text)',
+                }}
+                itemStyle={{ color: 'var(--tooltip-text)' }}
+                labelStyle={{ color: 'rgba(255,255,255,0.75)', marginBottom: '2px' }}
+                labelFormatter={(_label, payload) => {
+                  const first = payload?.[0]?.payload as { fullDate?: string } | undefined;
+                  return first?.fullDate ? `Ngày ${first.fullDate}` : '';
+                }}
+                formatter={(value, name) => [
+                  formatVnd(Number(value ?? 0), hideAmounts),
+                  name === 'income' ? 'Thu nhập' : 'Chi tiêu',
+                ]}
+              />
+              <Bar
+                dataKey="income"
+                fill="var(--income)"
+                radius={[6, 6, 0, 0]}
+                barSize={14}
+                isAnimationActive={false}
+                activeBar={false}
+                className="cursor-pointer"
+              />
+              <Bar
+                dataKey="expense"
+                fill="var(--expense)"
+                radius={[6, 6, 0, 0]}
+                barSize={14}
+                isAnimationActive={false}
+                activeBar={false}
+                className="cursor-pointer"
+              />
+            </BarChart>
+          ) : (
+            <AreaChart data={trendData} margin={{ top: 8, right: 12, left: 0, bottom: 4 }}>
+              <defs>
+                <linearGradient id="incomeGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor="var(--income)" stopOpacity={0.22} />
+                  <stop offset="95%" stopColor="var(--income)" stopOpacity={0} />
+                </linearGradient>
+                <linearGradient id="expenseGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor="var(--expense)" stopOpacity={0.18} />
+                  <stop offset="95%" stopColor="var(--expense)" stopOpacity={0} />
+                </linearGradient>
+              </defs>
+              <CartesianGrid stroke="var(--border-subtle)" strokeDasharray="3 3" vertical={false} />
+              <XAxis
+                dataKey="label"
+                tick={{ fill: 'var(--text-secondary)', fontSize: 12 }}
+                axisLine={false}
+                tickLine={false}
+              />
+              <YAxis
+                tickFormatter={(v: number) => formatAxisVnd(v, hideAmounts)}
+                tick={{ fill: 'var(--text-secondary)', fontSize: 11 }}
+                axisLine={false}
+                tickLine={false}
+                width={52}
+              />
+              <Tooltip
+                cursor={{ stroke: 'var(--text-secondary)', strokeDasharray: '3 3', strokeOpacity: 0.4 }}
+                contentStyle={{
+                  backgroundColor: 'var(--tooltip-bg)',
+                  border: 'none',
+                  borderRadius: '10px',
+                  fontSize: '12px',
+                  color: 'var(--tooltip-text)',
+                }}
+                itemStyle={{ color: 'var(--tooltip-text)' }}
+                labelStyle={{ color: 'rgba(255,255,255,0.75)', marginBottom: '2px' }}
+                labelFormatter={(_label, payload) => {
+                  const first = payload?.[0]?.payload as { fullMonth?: string } | undefined;
+                  return first?.fullMonth ? `Tháng ${first.fullMonth}` : '';
+                }}
+                formatter={(value, name) => [
+                  formatVnd(Number(value ?? 0), hideAmounts),
+                  name === 'income' ? 'Thu nhập' : 'Chi tiêu',
+                ]}
+              />
+              <Area
+                type="monotone"
+                dataKey="income"
+                stroke="var(--income)"
+                strokeWidth={2.5}
+                fill="url(#incomeGrad)"
+                dot={{ r: 3, fill: 'var(--bg-card)', stroke: 'var(--income)', strokeWidth: 2 }}
+                activeDot={{ r: 5, fill: 'var(--bg-card)', stroke: 'var(--income)', strokeWidth: 2.5 }}
+                isAnimationActive={false}
+              />
+              <Area
+                type="monotone"
+                dataKey="expense"
+                stroke="var(--expense)"
+                strokeWidth={2.5}
+                fill="url(#expenseGrad)"
+                dot={{ r: 3, fill: 'var(--bg-card)', stroke: 'var(--expense)', strokeWidth: 2 }}
+                activeDot={{ r: 5, fill: 'var(--bg-card)', stroke: 'var(--expense)', strokeWidth: 2.5 }}
+                isAnimationActive={false}
+              />
+            </AreaChart>
+          )}
+        </ResponsiveContainer>
+      </div>
+
+      {/* Fixed-height bottom summary strip */}
+      <div
+        className="pt-3 mt-3 border-t shrink-0"
+        style={{ borderColor: 'var(--border-subtle)' }}
+      >
+        {mode === '7d' ? (
+          <div className="grid grid-cols-7 gap-1.5">
+            {dailyTrend.map((pt) => (
+              <button
+                key={pt.date}
+                type="button"
+                onClick={() => onSelectDay(pt.date)}
+                title={`Xem chi tiết ngày ${formatDateVi(pt.date)}`}
+                className="rounded-xl px-1 py-1.5 text-center transition-colors hover:opacity-85 cursor-pointer"
+                style={{ backgroundColor: 'var(--bg-elevated)' }}
+              >
+                <div className="text-[11px] font-medium" style={{ color: 'var(--text-secondary)' }}>
+                  {formatShortDayVi(pt.date)}
+                </div>
+                <div
+                  className="text-[11px] font-semibold tabular-nums truncate mt-0.5"
+                  style={{ color: pt.expense > 0 ? 'var(--expense)' : 'var(--text-secondary)' }}
+                >
+                  {pt.expense > 0 ? formatAxisVnd(pt.expense, hideAmounts) : '—'}
+                </div>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className="grid grid-cols-6 gap-1.5">
+            {trendData.map((pt) => (
+              <div
+                key={pt.month}
+                title={`Tháng ${pt.fullMonth}: chi ${formatVnd(pt.expense, hideAmounts)}`}
+                className="rounded-xl px-1 py-1.5 text-center"
+                style={{ backgroundColor: 'var(--bg-elevated)' }}
+              >
+                <div className="text-[11px] font-medium" style={{ color: 'var(--text-secondary)' }}>
+                  {pt.label}
+                </div>
+                <div
+                  className="text-[11px] font-semibold tabular-nums truncate mt-0.5"
+                  style={{ color: pt.expense > 0 ? 'var(--expense)' : 'var(--text-secondary)' }}
+                >
+                  {pt.expense > 0 ? formatAxisVnd(pt.expense, hideAmounts) : '—'}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </section>
   );
 }

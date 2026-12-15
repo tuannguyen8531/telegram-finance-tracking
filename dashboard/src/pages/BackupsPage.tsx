@@ -5,7 +5,7 @@ import { BackupError, browserChecksum, loadHistory, updateBackup, type BackupSta
 const card = 'rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)]';
 const muted = 'text-[var(--text-secondary)]';
 const button = 'inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] px-3 py-2.5 text-sm font-semibold cursor-pointer hover:bg-[var(--bg-elevated)] disabled:opacity-50 disabled:cursor-not-allowed';
-const primary = 'inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white px-4 py-3 font-semibold cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed';
+const primary = 'inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white px-4 py-3 font-semibold cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed';
 const sizes = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
 function formatSize(n: number) {
   return n >= 1e6 ? sizes.format(n / 1e6) + ' MB' : sizes.format(n / 1000) + ' KB';
