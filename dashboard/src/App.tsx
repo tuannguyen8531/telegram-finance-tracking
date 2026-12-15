@@ -314,12 +314,12 @@ export function App() {
           onClick={() => navigateTab('overview')}
           title="Finance Tracker"
           aria-label="Finance Tracker — Tổng quan"
-          className="w-11 h-11 rounded-2xl overflow-hidden cursor-pointer transition-transform hover:scale-105 ring-1 ring-white/15"
+          className="w-11 h-11 rounded-2xl p-1 flex items-center justify-center cursor-pointer transition-transform hover:scale-105"
         >
           <img
-            src="/app-icon.jpg"
+            src="/app-icon.png"
             alt="Finance Tracker"
-            className="w-full h-full object-cover"
+            className="w-full h-full object-contain"
           />
         </button>
 
@@ -383,11 +383,11 @@ export function App() {
           >
             {/* Left: Mobile Brand / Desktop Page Title */}
             <div className="flex items-center gap-3 min-w-0">
-              <div className="md:hidden w-9 h-9 rounded-xl overflow-hidden shrink-0 ring-1 ring-black/10 dark:ring-white/15">
+              <div className="md:hidden w-9 h-9 rounded-xl flex items-center justify-center shrink-0">
                 <img
-                  src="/app-icon.jpg"
+                  src="/app-icon.png"
                   alt="Finance Tracker"
-                  className="w-full h-full object-cover"
+                  className="w-full h-full object-contain"
                 />
               </div>
               <div className="min-w-0">
