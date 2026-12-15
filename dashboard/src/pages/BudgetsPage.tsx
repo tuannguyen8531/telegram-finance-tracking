@@ -1,10 +1,16 @@
-import { Calendar, ChevronLeft, ChevronRight } from 'lucide-react';
-import { budgetMeta, formatMonthLabel, formatVnd, openNativePicker, shiftMonth } from '../format';
-import type { BudgetsData } from '../types';
+import { useEffect, useState } from 'react';
+import { Calendar } from 'lucide-react';
+import { budgetMeta, formatMonthLabel, formatVnd, openNativePicker } from '../format';
+import type { BudgetsData, CategoriesData } from '../types';
+import { CategoriesPage } from './CategoriesPage';
+
+export type BudgetSection = 'limits' | 'categories';
 
 interface BudgetsPageProps {
   loading: boolean;
   data: BudgetsData | null;
+  categories: CategoriesData | null;
+  initialSection?: BudgetSection;
   totalExpense: number;
   month: string;
   currentMonth: string;
@@ -15,25 +21,74 @@ interface BudgetsPageProps {
 export function BudgetsPage({
   loading,
   data,
+  categories,
+  initialSection = 'limits',
   totalExpense,
   month,
   currentMonth,
   onChangeMonth,
   hideAmounts,
 }: BudgetsPageProps) {
+  const [section, setSection] = useState<BudgetSection>(initialSection);
+
+  useEffect(() => {
+    setSection(initialSection);
+  }, [initialSection]);
+
   const items = data?.items ?? [];
   const monthLabel = formatMonthLabel(month);
 
   return (
     <div className="space-y-5">
-      {/* Toolbar: Month picker + monthly expense summary */}
+      {/* Sub-view Switcher: Hạn mức | Danh mục */}
       <div
-        className="rounded-2xl border px-4 sm:px-5 py-3.5 flex flex-wrap items-center justify-between gap-3"
+        className="inline-flex items-center gap-1 p-1 rounded-xl border"
+        style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
+        role="tablist"
+        aria-label="Mục con Ngân sách"
+      >
+        {(
+          [
+            { id: 'limits', label: 'Hạn mức' },
+            { id: 'categories', label: 'Danh mục' },
+          ] as const
+        ).map((tab) => {
+          const active = section === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setSection(tab.id)}
+              className="min-h-9 px-4 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer transition-colors"
+              style={{
+                backgroundColor: active ? 'var(--accent-subtle)' : 'transparent',
+                borderColor: active ? 'var(--accent-border)' : 'transparent',
+                color: active ? 'var(--accent)' : 'var(--text-secondary)',
+              }}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {section === 'categories' ? (
+        <CategoriesPage categories={categories} />
+      ) : (
+        <>
+          {/* Toolbar: Month picker + monthly expense summary */}
+      <div
+        className="rounded-2xl border px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5 sm:gap-3"
         style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
       >
-        <div className="flex items-center gap-2.5 flex-wrap">
-          <label className="flex items-center gap-2.5 text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }}>
-            <span>Tháng ngân sách</span>
+        <div className="flex items-center justify-between sm:justify-start gap-2.5 flex-wrap w-full sm:w-auto">
+          <label
+            className="flex items-center justify-between sm:justify-start gap-3 text-xs font-semibold uppercase tracking-wider w-full sm:w-auto"
+            style={{ color: 'var(--text-secondary)' }}
+          >
+            <span className="shrink-0">Tháng ngân sách</span>
             <input
               type="month"
               value={month}
@@ -51,34 +106,11 @@ export function BudgetsPage({
               }}
             />
           </label>
-          <div
-            className="inline-flex items-center rounded-xl border"
-            style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
-          >
-            <button
-              type="button"
-              onClick={() => onChangeMonth(shiftMonth(month, -1))}
-              aria-label="Tháng trước"
-              className="min-w-9 min-h-9 flex items-center justify-center cursor-pointer"
-              style={{ color: 'var(--text-secondary)' }}
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => onChangeMonth(shiftMonth(month, 1))}
-              aria-label="Tháng sau"
-              className="min-w-9 min-h-9 flex items-center justify-center cursor-pointer"
-              style={{ color: 'var(--text-secondary)' }}
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
           {month !== currentMonth && (
             <button
               type="button"
               onClick={() => onChangeMonth(currentMonth)}
-              className="text-xs font-semibold px-3 py-2 rounded-xl border cursor-pointer"
+              className="text-xs font-semibold px-3 py-1.5 rounded-xl border cursor-pointer"
               style={{
                 backgroundColor: 'var(--accent-subtle)',
                 borderColor: 'var(--accent-border)',
@@ -178,6 +210,8 @@ export function BudgetsPage({
             );
           })}
         </div>
+      )}
+        </>
       )}
     </div>
   );

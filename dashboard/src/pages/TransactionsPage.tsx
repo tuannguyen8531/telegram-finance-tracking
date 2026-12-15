@@ -296,7 +296,7 @@ export function TransactionsPage({
                 { id: 'all', label: 'Tất cả', onClick: () => applyDateRange('', '') },
                 { id: 'today', label: 'Hôm nay', onClick: () => applyDateRange(today, today) },
                 { id: 'yesterday', label: 'Hôm qua', onClick: () => applyDateRange(yesterday, yesterday) },
-                { id: '7d', label: '7 ngày qua', onClick: () => applyDateRange(sevenDaysStart, today) },
+                { id: '7d', label: '7 ngày', onClick: () => applyDateRange(sevenDaysStart, today) },
                 {
                   id: 'month',
                   label: 'Tháng này',

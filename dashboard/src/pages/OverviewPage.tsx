@@ -57,58 +57,60 @@ export function OverviewPage({
     <div className="space-y-5">
       {/* Row 0: Period Filter Bar */}
       <div
-        className="rounded-2xl border px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-3"
+        className="rounded-2xl border px-4 sm:px-5 py-3 flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5 sm:gap-3"
         style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
       >
-        <div className="flex items-center gap-2.5 flex-wrap">
+        <div className="flex items-center justify-between sm:justify-start gap-2.5 flex-wrap w-full sm:w-auto">
           <span className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }}>
             Tháng thống kê
           </span>
-          <div
-            className="inline-flex items-center rounded-xl border"
-            style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
-          >
-            <button
-              type="button"
-              onClick={() => onChangeMonth(shiftMonth(month, -1))}
-              aria-label="Tháng trước"
-              className="min-w-9 min-h-9 flex items-center justify-center cursor-pointer"
-              style={{ color: 'var(--text-secondary)' }}
+          <div className="flex items-center gap-2">
+            <div
+              className="inline-flex items-center rounded-xl border"
+              style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
             >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => onChangeMonth(currentMonth)}
-              title="Về tháng hiện tại"
-              className="px-2.5 text-xs font-semibold tabular-nums cursor-pointer"
-            >
-              Tháng {formatMonthLabel(month)}
-            </button>
-            <button
-              type="button"
-              onClick={() => onChangeMonth(shiftMonth(month, 1))}
-              aria-label="Tháng sau"
-              className="min-w-9 min-h-9 flex items-center justify-center cursor-pointer"
-              style={{ color: 'var(--text-secondary)' }}
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
+              <button
+                type="button"
+                onClick={() => onChangeMonth(shiftMonth(month, -1))}
+                aria-label="Tháng trước"
+                className="min-w-9 min-h-9 flex items-center justify-center cursor-pointer"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeMonth(currentMonth)}
+                title="Về tháng hiện tại"
+                className="px-2.5 text-xs font-semibold tabular-nums cursor-pointer"
+              >
+                Tháng {formatMonthLabel(month)}
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeMonth(shiftMonth(month, 1))}
+                aria-label="Tháng sau"
+                className="min-w-9 min-h-9 flex items-center justify-center cursor-pointer"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+            {month !== currentMonth && (
+              <button
+                type="button"
+                onClick={() => onChangeMonth(currentMonth)}
+                className="text-xs font-semibold px-2.5 py-1.5 rounded-lg border cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--accent-subtle)',
+                  borderColor: 'var(--accent-border)',
+                  color: 'var(--accent)',
+                }}
+              >
+                Hiện tại
+              </button>
+            )}
           </div>
-          {month !== currentMonth && (
-            <button
-              type="button"
-              onClick={() => onChangeMonth(currentMonth)}
-              className="text-xs font-semibold px-2.5 py-1.5 rounded-lg border cursor-pointer"
-              style={{
-                backgroundColor: 'var(--accent-subtle)',
-                borderColor: 'var(--accent-border)',
-                color: 'var(--accent)',
-              }}
-            >
-              Tháng hiện tại
-            </button>
-          )}
         </div>
 
         <div className="flex items-center gap-2 text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>
@@ -157,10 +159,10 @@ export function OverviewPage({
                 </p>
               </div>
 
-              {/* 3 Flow Pills: Income / Expense / Net Flow */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {/* 3 Flow Pills: Income & Expense side-by-side on mobile, Net Flow full-width below; 3 cols on sm+ */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3">
                 <div
-                  className="rounded-xl border p-3.5 flex flex-col gap-1"
+                  className="rounded-xl border p-3 sm:p-3.5 flex flex-col gap-1 min-w-0"
                   style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
                 >
                   <div className="flex items-center gap-1.5">
@@ -173,7 +175,7 @@ export function OverviewPage({
                     </span>
                   </div>
                   <p
-                    className="text-lg sm:text-xl font-bold tabular-nums mt-0.5 break-all"
+                    className="text-base sm:text-xl font-bold tabular-nums mt-0.5 break-all"
                     style={{ color: 'var(--income)' }}
                   >
                     {formatVnd(data.summary.totalIncome, hideAmounts)}
@@ -184,7 +186,7 @@ export function OverviewPage({
                 </div>
 
                 <div
-                  className="rounded-xl border p-3.5 flex flex-col gap-1"
+                  className="rounded-xl border p-3 sm:p-3.5 flex flex-col gap-1 min-w-0"
                   style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
                 >
                   <div className="flex items-center gap-1.5">
@@ -197,7 +199,7 @@ export function OverviewPage({
                     </span>
                   </div>
                   <p
-                    className="text-lg sm:text-xl font-bold tabular-nums mt-0.5 break-all"
+                    className="text-base sm:text-xl font-bold tabular-nums mt-0.5 break-all"
                     style={{ color: 'var(--expense)' }}
                   >
                     {formatVnd(data.summary.totalExpense, hideAmounts)}
@@ -208,7 +210,7 @@ export function OverviewPage({
                 </div>
 
                 <div
-                  className="rounded-xl border p-3.5 flex flex-col gap-1"
+                  className="col-span-2 sm:col-span-1 rounded-xl border p-3 sm:p-3.5 flex flex-col gap-1 min-w-0"
                   style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
                 >
                   <div className="flex items-center gap-1.5">
@@ -252,7 +254,7 @@ export function OverviewPage({
                     className="text-[11px] font-bold uppercase tracking-wider"
                     style={{ color: 'var(--accent)' }}
                   >
-                    Ngân ví
+                    Ví tiền
                   </span>
                   <h2 className="text-base font-semibold mt-0.5">Số dư các ví</h2>
                 </div>
@@ -271,46 +273,53 @@ export function OverviewPage({
                   Chưa có ví đang hoạt động.
                 </p>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2.5 flex-1 content-start">
-                  {activeWallets.slice(0, 5).map((wallet) => {
-                    const isDefault = wallets?.defaultWalletId === wallet.id;
-                    return (
-                      <div
-                        key={wallet.id}
-                        className="rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-3"
-                        style={{
-                          backgroundColor: 'var(--bg-elevated)',
-                          borderColor: 'var(--border-subtle)',
-                        }}
-                      >
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-semibold text-sm truncate">{wallet.name}</span>
-                            {isDefault && (
-                              <Star
-                                className="w-3.5 h-3.5 shrink-0"
-                                style={{ color: 'var(--accent)' }}
-                                aria-label="Ví mặc định"
-                              />
-                            )}
-                          </div>
-                          <p className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
-                            {WALLET_TYPE_LABELS[wallet.type] ?? wallet.type}
-                          </p>
-                        </div>
-                        <span
-                          className="text-sm font-bold tabular-nums shrink-0 text-right"
-                          style={{ color: wallet.balance < 0 ? 'var(--expense)' : 'var(--text-primary)' }}
+                <div className="flex-1 flex flex-col gap-3">
+                  <div className="flex-1 flex flex-col gap-3">
+                    {activeWallets.slice(0, 2).map((wallet) => {
+                      const isDefault = wallets?.defaultWalletId === wallet.id;
+                      return (
+                        <div
+                          key={wallet.id}
+                          className="flex-1 rounded-xl border px-4 py-3.5 flex items-center justify-between gap-3"
+                          style={{
+                            backgroundColor: 'var(--bg-elevated)',
+                            borderColor: 'var(--border-subtle)',
+                          }}
                         >
-                          {formatVnd(wallet.balance, hideAmounts)}
-                        </span>
-                      </div>
-                    );
-                  })}
-                  {activeWallets.length > 5 && (
-                    <p className="text-xs text-center pt-1" style={{ color: 'var(--text-secondary)' }}>
-                      +{activeWallets.length - 5} ví khác trong mục Ví & Danh mục
-                    </p>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-semibold text-sm truncate">{wallet.name}</span>
+                              {isDefault && (
+                                <Star
+                                  className="w-3.5 h-3.5 shrink-0"
+                                  style={{ color: 'var(--accent)' }}
+                                  aria-label="Ví mặc định"
+                                />
+                              )}
+                            </div>
+                            <p className="text-[11px] mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+                              {WALLET_TYPE_LABELS[wallet.type] ?? wallet.type}
+                            </p>
+                          </div>
+                          <span
+                            className="text-sm sm:text-base font-bold tabular-nums shrink-0 text-right"
+                            style={{ color: wallet.balance < 0 ? 'var(--expense)' : 'var(--text-primary)' }}
+                          >
+                            {formatVnd(wallet.balance, hideAmounts)}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {activeWallets.length > 2 && (
+                    <button
+                      type="button"
+                      onClick={onViewWallets}
+                      className="text-xs text-center font-medium cursor-pointer hover:underline"
+                      style={{ color: 'var(--text-secondary)' }}
+                    >
+                      +{activeWallets.length - 2} ví khác trong mục Ví tiền
+                    </button>
                   )}
                 </div>
               )}

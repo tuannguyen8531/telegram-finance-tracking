@@ -66,13 +66,13 @@ export default function OverviewCharts({
   }));
 
   const sevenDayExpense = dailyTrend.reduce((sum, pt) => sum + pt.expense, 0);
-  const topCategories = expenseByCategory.slice(0, 8);
+  const categoryChartHeight = Math.max(280, expenseByCategory.length * 36);
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-[1.4fr_1fr] gap-5">
       {/* Left (1.4fr): Toggleable 7-day daily bar chart / 6-month line chart */}
       <section
-        className="rounded-2xl border p-5 sm:p-6 flex flex-col min-w-0"
+        className="rounded-2xl border p-5 sm:p-6 flex flex-col min-w-0 lg:h-[440px]"
         style={{
           backgroundColor: 'var(--bg-card)',
           borderColor: 'var(--border-subtle)',
@@ -112,7 +112,7 @@ export default function OverviewCharts({
                   color: mode === '7d' ? 'var(--accent)' : 'var(--text-secondary)',
                 }}
               >
-                7 ngày qua
+                7 ngày
               </button>
               <button
                 type="button"
@@ -140,7 +140,7 @@ export default function OverviewCharts({
           </span>
         </div>
 
-        <div className="h-56 w-full">
+        <div className="h-56 lg:flex-1 lg:min-h-0 w-full">
           <ResponsiveContainer width="100%" height="100%">
             {mode === '7d' ? (
               <BarChart
@@ -258,48 +258,74 @@ export default function OverviewCharts({
           </ResponsiveContainer>
         </div>
 
-        {/* Quick-tap 7-day strip for direct drill-down into any specific day */}
-        {mode === '7d' && dailyTrend.length > 0 && (
-          <div
-            className="grid grid-cols-7 gap-1 pt-3 mt-3 border-t"
-            style={{ borderColor: 'var(--border-subtle)' }}
-          >
-            {dailyTrend.map((pt) => (
-              <button
-                key={pt.date}
-                type="button"
-                onClick={() => onSelectDay(pt.date)}
-                title={`Xem chi tiết ngày ${formatDateVi(pt.date)}`}
-                className="rounded-lg border px-1 py-1.5 text-center transition-colors hover:opacity-85 cursor-pointer"
-                style={{
-                  borderColor: 'var(--border-subtle)',
-                  backgroundColor: 'var(--bg-page)',
-                }}
-              >
-                <div className="text-[11px] font-medium" style={{ color: 'var(--text-secondary)' }}>
-                  {formatShortDayVi(pt.date)}
-                </div>
-                <div
-                  className="text-[11px] font-medium tabular-nums truncate mt-0.5"
-                  style={{ color: pt.expense > 0 ? 'var(--expense)' : 'var(--text-secondary)' }}
+        {/* Fixed-height bottom summary strip (7-day quick-tap / 6-month summary) */}
+        <div
+          className="pt-3 mt-3 border-t shrink-0"
+          style={{ borderColor: 'var(--border-subtle)' }}
+        >
+          {mode === '7d' ? (
+            <div className="grid grid-cols-7 gap-1">
+              {dailyTrend.map((pt) => (
+                <button
+                  key={pt.date}
+                  type="button"
+                  onClick={() => onSelectDay(pt.date)}
+                  title={`Xem chi tiết ngày ${formatDateVi(pt.date)}`}
+                  className="rounded-lg border px-1 py-1.5 text-center transition-colors hover:opacity-85 cursor-pointer"
+                  style={{
+                    borderColor: 'var(--border-subtle)',
+                    backgroundColor: 'var(--bg-page)',
+                  }}
                 >
-                  {pt.expense > 0 ? formatAxisVnd(pt.expense, hideAmounts) : '—'}
+                  <div className="text-[11px] font-medium" style={{ color: 'var(--text-secondary)' }}>
+                    {formatShortDayVi(pt.date)}
+                  </div>
+                  <div
+                    className="text-[11px] font-medium tabular-nums truncate mt-0.5"
+                    style={{ color: pt.expense > 0 ? 'var(--expense)' : 'var(--text-secondary)' }}
+                  >
+                    {pt.expense > 0 ? formatAxisVnd(pt.expense, hideAmounts) : '—'}
+                  </div>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="grid grid-cols-6 gap-1">
+              {trendData.map((pt) => (
+                <div
+                  key={pt.month}
+                  title={`Tháng ${pt.fullMonth}: chi ${formatVnd(pt.expense, hideAmounts)}`}
+                  className="rounded-lg border px-1 py-1.5 text-center"
+                  style={{
+                    borderColor: 'var(--border-subtle)',
+                    backgroundColor: 'var(--bg-page)',
+                  }}
+                >
+                  <div className="text-[11px] font-medium" style={{ color: 'var(--text-secondary)' }}>
+                    {pt.label}
+                  </div>
+                  <div
+                    className="text-[11px] font-medium tabular-nums truncate mt-0.5"
+                    style={{ color: pt.expense > 0 ? 'var(--expense)' : 'var(--text-secondary)' }}
+                  >
+                    {pt.expense > 0 ? formatAxisVnd(pt.expense, hideAmounts) : '—'}
+                  </div>
                 </div>
-              </button>
-            ))}
-          </div>
-        )}
+              ))}
+            </div>
+          )}
+        </div>
       </section>
 
-      {/* Right (1fr): Expense by category horizontal bar + text breakdown */}
+      {/* Right (1fr): Expense by category horizontal bar (fixed height on desktop, scrolls cleanly if many categories) */}
       <section
-        className="rounded-2xl border p-5 sm:p-6 flex flex-col min-w-0"
+        className="rounded-2xl border p-5 sm:p-6 flex flex-col min-w-0 lg:h-[440px]"
         style={{
           backgroundColor: 'var(--bg-card)',
           borderColor: 'var(--border-subtle)',
         }}
       >
-        <div className="mb-4">
+        <div className="mb-4 shrink-0">
           <span
             className="text-[11px] font-bold uppercase tracking-wider"
             style={{ color: 'var(--accent)' }}
@@ -312,66 +338,68 @@ export default function OverviewCharts({
           </p>
         </div>
 
-        {topCategories.length === 0 ? (
+        {expenseByCategory.length === 0 ? (
           <div className="flex-1 flex items-center justify-center py-10 text-sm" style={{ color: 'var(--text-secondary)' }}>
             Chưa có khoản chi nào trong tháng này.
           </div>
         ) : (
-          <div className="flex-1 min-h-[260px] w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart
-                data={topCategories}
-                layout="vertical"
-                margin={{ top: 0, right: 12, left: 0, bottom: 0 }}
-                onClick={(state) => {
-                  const idx = Number(state?.activeTooltipIndex);
-                  const clicked = Number.isInteger(idx) ? topCategories[idx] : undefined;
-                  if (clicked?.categoryId) onSelectCategory(clicked.categoryId);
-                }}
-              >
-                <CartesianGrid stroke="var(--border-subtle)" strokeDasharray="3 3" horizontal={false} />
-                <XAxis
-                  type="number"
-                  tickFormatter={(v: number) => formatAxisVnd(v, hideAmounts)}
-                  tick={{ fill: 'var(--text-secondary)', fontSize: 11 }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <YAxis
-                  type="category"
-                  dataKey="categoryName"
-                  width={96}
-                  tick={{ fill: 'var(--text-primary)', fontSize: 12 }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <Tooltip
-                  cursor={{ fill: 'var(--accent)', fillOpacity: 0.08 }}
-                  contentStyle={{
-                    backgroundColor: 'var(--bg-card)',
-                    borderColor: 'var(--border-subtle)',
-                    borderRadius: '8px',
-                    fontSize: '12px',
-                    color: 'var(--text-primary)',
+          <div className="flex-1 min-h-0 max-h-[320px] lg:max-h-none overflow-y-auto pr-1">
+            <div style={{ height: `${categoryChartHeight}px`, width: '100%' }}>
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={expenseByCategory}
+                  layout="vertical"
+                  margin={{ top: 0, right: 12, left: 0, bottom: 0 }}
+                  onClick={(state) => {
+                    const idx = Number(state?.activeTooltipIndex);
+                    const clicked = Number.isInteger(idx) ? expenseByCategory[idx] : undefined;
+                    if (clicked?.categoryId) onSelectCategory(clicked.categoryId);
                   }}
-                  formatter={(value, _name, item) => {
-                    const pct = (item?.payload as CategoryExpense | undefined)?.percent ?? 0;
-                    return [
-                      `${formatVnd(Number(value ?? 0), hideAmounts)} (${hideAmounts ? '••%' : `${pct}%`})`,
-                      'Chi tiêu',
-                    ];
-                  }}
-                />
-                <Bar
-                  dataKey="total"
-                  fill="var(--accent)"
-                  radius={[0, 4, 4, 0]}
-                  barSize={16}
-                  isAnimationActive={false}
-                  className="cursor-pointer"
-                />
-              </BarChart>
-            </ResponsiveContainer>
+                >
+                  <CartesianGrid stroke="var(--border-subtle)" strokeDasharray="3 3" horizontal={false} />
+                  <XAxis
+                    type="number"
+                    tickFormatter={(v: number) => formatAxisVnd(v, hideAmounts)}
+                    tick={{ fill: 'var(--text-secondary)', fontSize: 11 }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    type="category"
+                    dataKey="categoryName"
+                    width={96}
+                    tick={{ fill: 'var(--text-primary)', fontSize: 12 }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <Tooltip
+                    cursor={{ fill: 'var(--accent)', fillOpacity: 0.08 }}
+                    contentStyle={{
+                      backgroundColor: 'var(--bg-card)',
+                      borderColor: 'var(--border-subtle)',
+                      borderRadius: '8px',
+                      fontSize: '12px',
+                      color: 'var(--text-primary)',
+                    }}
+                    formatter={(value, _name, item) => {
+                      const pct = (item?.payload as CategoryExpense | undefined)?.percent ?? 0;
+                      return [
+                        `${formatVnd(Number(value ?? 0), hideAmounts)} (${hideAmounts ? '••%' : `${pct}%`})`,
+                        'Chi tiêu',
+                      ];
+                    }}
+                  />
+                  <Bar
+                    dataKey="total"
+                    fill="var(--accent)"
+                    radius={[0, 4, 4, 0]}
+                    barSize={16}
+                    isAnimationActive={false}
+                    className="cursor-pointer"
+                  />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
           </div>
         )}
       </section>

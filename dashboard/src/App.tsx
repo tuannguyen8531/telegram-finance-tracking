@@ -10,7 +10,6 @@ import {
   PiggyBank,
   RefreshCw,
   Sun,
-  Tag,
   Wallet,
 } from 'lucide-react';
 import { apiGet } from './api';
@@ -24,8 +23,7 @@ import {
   monthDateBounds,
 } from './format';
 import { BackupsPage } from './pages/BackupsPage';
-import { BudgetsPage } from './pages/BudgetsPage';
-import { CategoriesPage } from './pages/CategoriesPage';
+import { type BudgetSection, BudgetsPage } from './pages/BudgetsPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { type TransactionFilterPreset, TransactionsPage } from './pages/TransactionsPage';
 import { WalletsPage } from './pages/WalletsPage';
@@ -35,7 +33,7 @@ import type {
   TransactionItem,
 } from './types';
 
-type NavTab = 'overview' | 'transactions' | 'wallets' | 'categories' | 'budgets' | 'backups';
+type NavTab = 'overview' | 'transactions' | 'wallets' | 'budgets' | 'backups';
 type AuthErrorKind = 'expired' | 'forbidden' | 'unconfigured' | null;
 
 const NAV_ITEMS: Array<{
@@ -67,17 +65,10 @@ const NAV_ITEMS: Array<{
     icon: Wallet,
   },
   {
-    id: 'categories',
-    path: '/categories',
-    label: 'Danh mục',
-    description: 'Danh mục chi tiêu và thu nhập đang dùng trong sổ.',
-    icon: Tag,
-  },
-  {
     id: 'budgets',
     path: '/budgets',
     label: 'Ngân sách',
-    description: 'Theo dõi tiến độ chi tiêu và cảnh báo hạn mức theo tháng.',
+    description: 'Theo dõi hạn mức chi tiêu theo tháng và danh mục thu chi.',
     icon: PiggyBank,
   },
   {
@@ -91,8 +82,14 @@ const NAV_ITEMS: Array<{
 
 function tabFromPathname(pathname: string): NavTab {
   const clean = pathname.replace(/\/+$/, '') || '/';
+  if (clean === '/categories') return 'budgets';
   const match = NAV_ITEMS.find((item) => item.path === clean);
   return match ? match.id : 'overview';
+}
+
+function budgetSectionFromPathname(pathname: string): BudgetSection {
+  const clean = pathname.replace(/\/+$/, '') || '/';
+  return clean === '/categories' ? 'categories' : 'limits';
 }
 
 function pathFromTab(tab: NavTab): string {
@@ -110,6 +107,9 @@ function readInitialHideAmounts(): boolean {
 export function App() {
   const [activeTab, setActiveTab] = useState<NavTab>(() =>
     typeof window !== 'undefined' ? tabFromPathname(window.location.pathname) : 'overview',
+  );
+  const [budgetSection, setBudgetSection] = useState<BudgetSection>(() =>
+    typeof window !== 'undefined' ? budgetSectionFromPathname(window.location.pathname) : 'limits',
   );
   const [month, setMonth] = useState<string>(defaultCurrentMonth);
   const [isDark, setIsDark] = useState<boolean>(readInitialDark);
@@ -208,7 +208,7 @@ export function App() {
     return () => controller.abort();
   }, [loadOverview, month, refreshKey, showingBackups]);
 
-  const needsCategories = activeTab === 'transactions' || activeTab === 'categories';
+  const needsCategories = activeTab === 'transactions' || activeTab === 'budgets';
   const [categoryError, setCategoryError] = useState<string | null>(null);
   useEffect(() => {
     if (!needsCategories) return;
@@ -236,6 +236,9 @@ export function App() {
       setDrilledFromOverview(false);
       setTxFilterPreset(null);
     }
+    if (nextTab === 'budgets') {
+      setBudgetSection('limits');
+    }
     setActiveTab(nextTab);
     if (typeof window !== 'undefined') {
       const nextPath = pathFromTab(nextTab);
@@ -248,6 +251,7 @@ export function App() {
   useEffect(() => {
     const onPopState = () => {
       setActiveTab(tabFromPathname(window.location.pathname));
+      setBudgetSection(budgetSectionFromPathname(window.location.pathname));
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -567,10 +571,6 @@ export function App() {
                 <WalletsPage wallets={wallets} hideAmounts={hideAmounts} />
               )}
 
-              {activeTab === 'categories' && (
-                <CategoriesPage categories={categories} />
-              )}
-
               {showingBackups && <BackupsPage key={refreshKey} onAuthError={setAuthError} />}
 
               {activeTab === 'budgets' && (
@@ -586,6 +586,8 @@ export function App() {
                         }
                       : null
                   }
+                  categories={categories}
+                  initialSection={budgetSection}
                   totalExpense={overview?.summary.totalExpense ?? 0}
                   month={month}
                   currentMonth={currentLedgerMonth}
@@ -608,7 +610,7 @@ export function App() {
       {/* Mobile bottom navigation */}
       <nav
         aria-label="Điều hướng di động"
-        className="md:hidden fixed bottom-0 inset-x-0 border-t grid grid-cols-6 z-30"
+        className="md:hidden fixed bottom-0 inset-x-0 border-t grid grid-cols-5 z-30"
         style={{
           backgroundColor: 'var(--bg-card)',
           borderColor: 'var(--border-subtle)',
