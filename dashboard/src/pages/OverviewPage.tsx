@@ -1,4 +1,5 @@
 import { lazy, Suspense } from 'react';
+import { LIMITS_CONFIG } from '../../../src/config';
 import {
   ArrowDownLeft,
   ArrowLeftRight,
@@ -325,7 +326,7 @@ export function OverviewPage({
                 </p>
               ) : (
                 <div className="divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
-                  {data.recentTransactions.slice(0, 5).map((tx) => {
+                  {data.recentTransactions.slice(0, LIMITS_CONFIG.overviewRecentTransactions).map((tx) => {
                     const iconBg =
                       tx.type === 'INCOME'
                         ? 'var(--income-soft)'
@@ -632,7 +633,7 @@ export function OverviewPage({
               ) : (
                 <>
                   <div className="divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
-                    {data.debts.openItems.slice(0, 4).map((debt) => {
+                    {data.debts.openItems.slice(0, LIMITS_CONFIG.overviewOpenDebts).map((debt) => {
                       const isLent = debt.direction === 'LENT';
                       const isOverdue = Boolean(debt.dueDate && debt.dueDate < data.today);
                       const isDueToday = Boolean(debt.dueDate && debt.dueDate === data.today);
@@ -688,7 +689,7 @@ export function OverviewPage({
                     })}
                   </div>
 
-                  {data.debts.openItems.length > 4 && (
+                  {data.debts.openItems.length > LIMITS_CONFIG.overviewOpenDebts && (
                     <button
                       type="button"
                       onClick={onViewDebts}
@@ -698,7 +699,7 @@ export function OverviewPage({
                         color: 'var(--text-secondary)',
                       }}
                     >
-                      + Xem thêm {data.debts.openItems.length - 4} khoản khác
+                      + Xem thêm {data.debts.openItems.length - LIMITS_CONFIG.overviewOpenDebts} khoản khác
                     </button>
                   )}
                 </>

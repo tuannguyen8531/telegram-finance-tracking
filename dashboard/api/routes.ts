@@ -1,4 +1,5 @@
 import type { Context } from 'hono';
+import { isBudgetWarningReached, LIMITS_CONFIG } from '../../src/config';
 import { listBudgetsWithUsage } from '../../src/db/budgets';
 import { listCategories } from '../../src/db/categories';
 import { listDebts } from '../../src/db/debts';
@@ -54,7 +55,7 @@ type DashboardContext = Context<{
 export function classifyBudgetUiStatus(spent: number, amount: number): BudgetUiStatus {
   if (spent > amount) return 'exceeded';
   if (spent === amount) return 'reached';
-  if (spent * 5 >= amount * 4) return 'warning';
+  if (isBudgetWarningReached(spent, amount)) return 'warning';
   return 'within';
 }
 
@@ -292,11 +293,14 @@ export async function handleTransactionsList(c: DashboardContext) {
       ? assertTransactionType(typeParam)
       : undefined;
 
-    let limit = 25;
+    let limit: number = LIMITS_CONFIG.transactionsDefaultLimit;
     if (limitParam) {
       const parsed = Number(limitParam);
-      if (!Number.isInteger(parsed) || parsed < 1 || parsed > 100) {
-        throw new AppError('VALIDATION_ERROR', 'Giới hạn mỗi trang phải là số nguyên từ 1 đến 100.');
+      if (!Number.isInteger(parsed) || parsed < 1 || parsed > LIMITS_CONFIG.transactionsMaxLimit) {
+        throw new AppError(
+          'VALIDATION_ERROR',
+          `Giới hạn mỗi trang phải là số nguyên từ 1 đến ${LIMITS_CONFIG.transactionsMaxLimit}.`,
+        );
       }
       limit = parsed;
     }
@@ -485,7 +489,7 @@ export async function handleBudgets(c: DashboardContext) {
 }
 
 const EXPORT_BATCH_SIZE = 500;
-const EXPORT_MAX_ROWS = 3_000;
+const EXPORT_MAX_ROWS = LIMITS_CONFIG.exportMaxRows;
 
 function sanitizeFilenameSegment(value: string): string {
   return value.replace(/[^0-9A-Za-z_-]/g, '');

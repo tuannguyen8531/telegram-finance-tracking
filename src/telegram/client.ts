@@ -1,3 +1,5 @@
+import { LIMITS_CONFIG } from '../config';
+
 export interface InlineKeyboardButton {
   text: string;
   callback_data: string;
@@ -13,7 +15,7 @@ export interface DownloadedTelegramFile {
   mimeType: string;
 }
 
-const DEFAULT_MAX_FILE_BYTES = 4 * 1024 * 1024;
+const DEFAULT_MAX_FILE_BYTES = LIMITS_CONFIG.telegramMaxFileBytes;
 const TELEGRAM_API_TIMEOUT_MS = 10_000;
 const TELEGRAM_FILE_TIMEOUT_MS = 20_000;
 

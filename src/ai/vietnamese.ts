@@ -1,3 +1,4 @@
+import { DEFAULT_TIMEZONE } from '../config';
 import { isValidCalendarDate, shiftDays } from '../utils/datetime';
 import { normalizeVietnamese, parseVietnameseAmount } from '../utils/format';
 
@@ -8,11 +9,11 @@ function monday(today: string): string {
   return shiftDays(today, -((new Date(today).getUTCDay() + 6) % 7));
 }
 
-export function calendarPrompt(today: string): string {
+export function calendarPrompt(today: string, timezone: string = DEFAULT_TIMEZONE): string {
   const start = monday(today);
   const end = shiftDays(today.slice(0, 8) + '01', -1);
   return [
-    `Hôm nay ${today} theo Asia/Ho_Chi_Minh. Hôm qua ${shiftDays(today, -1)}, hôm kia ${shiftDays(today, -2)}.`,
+    `Hôm nay ${today} theo ${timezone}. Hôm qua ${shiftDays(today, -1)}, hôm kia ${shiftDays(today, -2)}.`,
     `Tuần bắt đầu thứ Hai. Tuần này ${start} đến ${shiftDays(start, 6)}, tuần trước ${shiftDays(start, -7)} đến ${shiftDays(start, -1)}.`,
     `Tháng trước ${end.slice(0, 8)}01 đến ${end}. Không đoán ngày mơ hồ, không trả ngày tương lai.`,
     'VND: 45k = 45 nghìn = 45 ngàn = 45000. 40m = 40M = 40tr = 40 củ = 40000000. 1m5 = 1tr5 = 1.5tr = 1500000. 2 triệu rưỡi = 2500000.',

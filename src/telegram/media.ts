@@ -1,3 +1,4 @@
+import { LIMITS_CONFIG } from '../config';
 import {
   bytesToDataUrl,
   parseTransactionImage,
@@ -30,10 +31,10 @@ import type {
   TelegramVoice,
 } from './types';
 
-const MAX_PHOTO_DIMENSION = 1280;
+const MAX_PHOTO_DIMENSION = LIMITS_CONFIG.telegramMaxPhotoDimension;
 const MAX_PHOTO_BYTES = 2_500_000;
-const MAX_IMAGE_DOCUMENT_BYTES = 4 * 1024 * 1024;
-const MAX_VOICE_BYTES = 4 * 1024 * 1024;
+const MAX_IMAGE_DOCUMENT_BYTES = LIMITS_CONFIG.telegramMaxFileBytes;
+const MAX_VOICE_BYTES = LIMITS_CONFIG.telegramMaxFileBytes;
 const MAX_VOICE_DURATION_SEC = 120;
 const MAX_CSV_DOCUMENT_BYTES = 1024 * 1024;
 

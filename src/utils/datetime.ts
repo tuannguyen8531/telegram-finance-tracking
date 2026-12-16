@@ -1,4 +1,6 @@
-export const DEFAULT_TIMEZONE = 'Asia/Ho_Chi_Minh';
+import { DEFAULT_TIMEZONE } from '../config';
+
+export { DEFAULT_TIMEZONE };
 
 export function nowIso(): string {
   return new Date().toISOString();

@@ -1,3 +1,4 @@
+import { LIMITS_CONFIG } from '../config';
 import { shortToken } from '../utils/crypto';
 import { nowIso } from '../utils/datetime';
 
@@ -168,7 +169,7 @@ export async function tryMarkUpdateProcessed(
 
 export async function pruneOldProcessedUpdates(
   db: D1Database,
-  retentionDays = 30,
+  retentionDays: number = LIMITS_CONFIG.draftRetentionDays,
 ): Promise<void> {
   const cutoff = new Date(Date.now() - retentionDays * 86_400_000).toISOString();
   await db

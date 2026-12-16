@@ -1,4 +1,6 @@
-export const AI_MODEL = '@cf/google/gemma-4-26b-a4b-it' as const;
+import { AI_CONFIG } from '../config';
+
+export const AI_MODEL = AI_CONFIG.chatModel;
 
 export function extractAiText(response: unknown): string {
   if (typeof response !== 'object' || response === null) {

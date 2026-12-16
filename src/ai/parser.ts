@@ -1,11 +1,19 @@
+import { AI_CONFIG, FALLBACK_CATEGORY_KEYWORD } from '../config';
+import {
+  DRAFT_NOTE_EDIT_PATTERN,
+  FALLBACK_BLOCKED_PHRASES,
+  INCOME_KEYWORDS_PATTERN,
+  inferCategoryHint,
+  TRANSFER_KEYWORDS_PATTERN,
+} from './heuristics';
 import { AI_MODEL, extractAiText } from './model';
 import type { Category, ParsedTransactionDraft, TransactionType, Wallet } from '../types';
 import { calendarPrompt, moneyInClause, splitClauses, transactionDate } from './vietnamese';
 import { isValidCalendarDate } from '../utils/datetime';
 import { capitalizeFirst, normalizeVietnamese, parseVietnameseAmount } from '../utils/format';
 
-const WHISPER_MODEL = '@cf/openai/whisper-large-v3-turbo' as const;
-const MAX_BATCH_DRAFTS = 100;
+const WHISPER_MODEL = AI_CONFIG.whisperModel;
+const MAX_BATCH_DRAFTS = AI_CONFIG.maxBatchDrafts;
 
 interface RawAiResult {
   type?: string;
@@ -45,7 +53,7 @@ function matchCategory(
     if (exact) return exact;
   }
   return (
-    pool.find((c) => normalizeVietnamese(c.name).includes('khac')) ??
+    pool.find((c) => normalizeVietnamese(c.name).includes(FALLBACK_CATEGORY_KEYWORD)) ??
     pool[pool.length - 1] ??
     null
   );
@@ -105,7 +113,7 @@ export function fallbackParseTransaction(
   const { price } = moneyInClause(text);
   const date = transactionDate(text, today);
   if (!price || date === null) return null;
-  if (/\b(chia doi|chia deu|giam gia|duoc giam)\b/.test(normalizeVietnamese(text))) return null;
+  if (FALLBACK_BLOCKED_PHRASES.test(normalizeVietnamese(text))) return null;
   const { amount, index, length } = price;
 
   const defaultWallet = wallets[0];
@@ -115,12 +123,9 @@ export function fallbackParseTransaction(
 
   const norm = normalizeVietnamese(text);
   let type: TransactionType = 'EXPENSE';
-  if (
-    text.trim().startsWith('+') ||
-    /\b(luong|thuong|thu nhap|nhan tien|ban hang|lai|co tuc)\b/.test(norm)
-  ) {
+  if (text.trim().startsWith('+') || INCOME_KEYWORDS_PATTERN.test(norm)) {
     type = 'INCOME';
-  } else if (/\b(chuyen tien|chuyen vi|chuyen khoan sang|rut tien ve|chuyen)\b/.test(norm)) {
+  } else if (TRANSFER_KEYWORDS_PATTERN.test(norm)) {
     const mentioned = wallets.filter((w) => norm.includes(normalizeVietnamese(w.name)));
     if (mentioned.length >= 2) {
       type = 'TRANSFER';
@@ -140,30 +145,7 @@ export function fallbackParseTransaction(
     type = 'EXPENSE';
   }
 
-  let categoryHint: string | undefined;
-  if (type === 'EXPENSE') {
-    if (/\b(an|pho|com|bun|cafe|ca phe|tra sua|nhau|uong|bua|sieu thi|do an)\b/.test(norm)) {
-      categoryHint = 'Ăn uống';
-    } else if (/\b(xang|grab|be|xanh sm|taxi|gui xe|ve xe|may bay|tau)\b/.test(norm)) {
-      categoryHint = 'Di chuyển';
-    } else if (/\b(mua|shopee|lazada|tiki|quan ao|giay|sach)\b/.test(norm)) {
-      categoryHint = 'Mua sắm';
-    } else if (/\b(tien nha|thue nha|phong tro|chung cu)\b/.test(norm)) {
-      categoryHint = 'Nhà ở';
-    } else if (/\b(dien|nuoc|internet|wifi|4g|dien thoai|hoa don)\b/.test(norm)) {
-      categoryHint = 'Hóa đơn';
-    } else if (/\b(phim|game|du lich|giai tri|netflix|spotify)\b/.test(norm)) {
-      categoryHint = 'Giải trí';
-    } else if (/\b(thuoc|kham|benh vien|gym|suc khoe)\b/.test(norm)) {
-      categoryHint = 'Sức khỏe';
-    } else if (/\b(hoc|khoa hoc|hoc phi|giao duc)\b/.test(norm)) {
-      categoryHint = 'Giáo dục';
-    }
-  } else if (type === 'INCOME') {
-    if (/\bluong\b/.test(norm)) categoryHint = 'Lương';
-    else if (/\bthuong\b/.test(norm)) categoryHint = 'Thưởng';
-    else if (/\b(dau tu|co tuc|chung khoan|lai)\b/.test(norm)) categoryHint = 'Đầu tư';
-  }
+  const categoryHint = type === 'TRANSFER' ? undefined : inferCategoryHint(type, norm);
 
   const category =
     type === 'TRANSFER' ? null : matchCategory(categories, type, categoryHint);
@@ -314,7 +296,7 @@ export async function parseTransactionMessages(
       chat_template_kwargs: {
         enable_thinking: false,
       },
-    }, { signal: AbortSignal.timeout(8000) });
+    }, { signal: AbortSignal.timeout(AI_CONFIG.parseTimeoutMs) });
 
     const rawText = extractAiText(response);
 
@@ -583,7 +565,7 @@ function fallbackEditSingleDraft(
     }
   }
 
-  const noteMatch = instruction.match(/(?:ghi\s*ch[uú]|note)\s*[:=]?\s*(.+)$/i);
+  const noteMatch = instruction.match(DRAFT_NOTE_EDIT_PATTERN);
   if (noteMatch?.[1]?.trim()) {
     updated.note = capitalizeFirst(noteMatch[1].trim());
     changed = true;

@@ -1,3 +1,4 @@
+import { DEFAULT_TIMEZONE } from '../../src/config';
 import type { BudgetItem, PreviousMonthComparison, TransactionType, WalletType } from './types';
 
 const MASKED_VND = '•••••• đ';
@@ -41,10 +42,13 @@ export function formatDateVi(yyyyMmDd: string): string {
 const LUNAR_CAN = ['Giáp', 'Ất', 'Bính', 'Đinh', 'Mậu', 'Kỷ', 'Canh', 'Tân', 'Nhâm', 'Quý'] as const;
 const LUNAR_CHI = ['Tý', 'Sửu', 'Dần', 'Mão', 'Thìn', 'Tỵ', 'Ngọ', 'Mùi', 'Thân', 'Dậu', 'Tuất', 'Hợi'] as const;
 
-export function formatLunarDateVi(yyyyMmDd: string): string {
+export function formatLunarDateVi(
+  yyyyMmDd: string,
+  timeZone: string = DEFAULT_TIMEZONE,
+): string {
   try {
     const parts = new Intl.DateTimeFormat('en-u-ca-chinese', {
-      timeZone: 'Asia/Ho_Chi_Minh',
+      timeZone,
       year: 'numeric',
       month: 'numeric',
       day: 'numeric',

@@ -1,3 +1,4 @@
+import { BUDGET_CONFIG, isBudgetWarningReached } from '../config';
 import type { PeriodSummary } from '../db/transactions';
 import type { BudgetWithUsage, DebtDetail, ParsedTransactionDraft, QuickTemplateDetail,
   RecurringRuleDetail, Transaction, TransactionDetail, TransactionType } from '../types';
@@ -111,7 +112,7 @@ export function summaryText(title: string, s: PeriodSummary, comparison = ''): s
 }
 
 export function warnBudget(b: BudgetWithUsage): boolean {
-  return b.spent >= b.amount * 0.8;
+  return isBudgetWarningReached(b.spent, b.amount);
 }
 
 export function budgetText(b: BudgetWithUsage, includeMonth = false): string {
@@ -119,7 +120,9 @@ export function budgetText(b: BudgetWithUsage, includeMonth = false): string {
     : warnBudget(b) ? 'Sắp đạt hạn mức' : 'Trong hạn mức';
   const pct = b.spent < b.amount && b.percentUsed === 100 ? 'dưới 100'
     : b.spent > b.amount && b.percentUsed === 100 ? 'trên 100'
-    : !warnBudget(b) && b.percentUsed === 80 ? 'dưới 80' : b.percentUsed;
+    : !warnBudget(b) && b.percentUsed === BUDGET_CONFIG.warningPercent
+      ? `dưới ${BUDGET_CONFIG.warningPercent}`
+      : b.percentUsed;
   const prefix = includeMonth ? `Ngân sách tháng ${formatDisplayMonth(b.month)}\n` : '';
   return [
     `${prefix}• ${b.categoryName}: ${status} (${pct}%)`,

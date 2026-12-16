@@ -1,3 +1,4 @@
+import { FALLBACK_CATEGORY_KEYWORD } from '../config';
 import { AppError } from '../errors';
 import type { DebtDetail, DebtDirection, DebtStatus, Transaction } from '../types';
 import { newId } from '../utils/crypto';
@@ -188,7 +189,8 @@ export async function settleDebt(
   const txType = debt.direction === 'LENT' ? 'INCOME' : 'EXPENSE';
   const categories = await listCategories(db, { type: txType });
   const fallbackCat =
-    categories.find((c) => normalizeVietnamese(c.name).includes('khac')) ?? categories[0];
+    categories.find((c) => normalizeVietnamese(c.name).includes(FALLBACK_CATEGORY_KEYWORD)) ??
+    categories[0];
 
   if (!fallbackCat) {
     throw new AppError('STORAGE_ERROR', `Không tìm thấy danh mục ${transactionTypes[txType]} để ghi giao dịch tất toán.`);

@@ -3,6 +3,7 @@ import { listCategories } from '../db/categories';
 import { listWallets } from '../db/wallets';
 import { isValidCalendarDate } from '../utils/datetime';
 import { normalizeCategoryNameKey, normalizeVietnamese } from '../utils/format';
+import { AI_CONFIG } from '../config';
 import { AI_MODEL, extractAiText } from './model';
 import { calendarPrompt } from './vietnamese';
 
@@ -116,7 +117,7 @@ export async function planQuestion(db: D1Database, ai: Ai, question: string, tod
       { role: 'user', content: JSON.stringify({ ...catalog, question }) },
     ],
     temperature: 0, max_tokens: 256, chat_template_kwargs: { enable_thinking: false },
-  }, { signal: AbortSignal.timeout(8000) });
+  }, { signal: AbortSignal.timeout(AI_CONFIG.parseTimeoutMs) });
   const raw = extractAiText(response).trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, '$1');
   let input: unknown;
   try {

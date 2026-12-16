@@ -1,3 +1,4 @@
+import { LIMITS_CONFIG } from '../../src/config';
 import { todayInTimezone } from '../../src/utils/datetime';
 import { advanceExport, readUpload, verifyUpload, type BackupSource, type UploadedBackup } from './backup';
 
@@ -63,7 +64,7 @@ async function read(source: BackupSource): Promise<Snapshot> {
   const index = await object.json<Index>();
   const validKey = (key: string) => typeof key === 'string' && key.startsWith(folder) &&
     /^[0-9a-f-]{36}\.sql$/.test(key.slice(folder.length));
-  if (index.version !== 1 || !Array.isArray(index.entries) || index.entries.length > 7 ||
+  if (index.version !== 1 || !Array.isArray(index.entries) || index.entries.length > LIMITS_CONFIG.backupRetentionDays ||
       !index.entries.every(e => validKey(e.key) && /^\d{4}-\d{2}-\d{2}$/.test(e.day) &&
         /^[a-f0-9]{64}$/.test(e.sha256) && e.size > 0) ||
       !Array.isArray(index.recent) || !Array.isArray(index.retired) || !index.retired.every(validKey) ||
@@ -164,7 +165,7 @@ async function runStep(source: BackupSource, snapshot: Snapshot, job: Job, sha25
       const { id, started, day, source: origin } = job;
       const entry = { id, started, day, source: origin, key, size, sha256: digest, etag };
       const next = [entry, ...index.entries.filter(e => e.day !== day)]
-        .sort((a, b) => a.day < b.day ? 1 : a.day > b.day ? -1 : 0).slice(0, 7);
+        .sort((a, b) => a.day < b.day ? 1 : a.day > b.day ? -1 : 0).slice(0, LIMITS_CONFIG.backupRetentionDays);
       index.retired.push(phase.key, ...index.entries.filter(e => !next.includes(e)).map(e => e.key));
       index.entries = next;
       job.phase = { status: 'stored' };
