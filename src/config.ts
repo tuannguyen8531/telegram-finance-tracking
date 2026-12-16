@@ -13,7 +13,11 @@ export const AI_CONFIG = {
   whisperModel: '@cf/openai/whisper-large-v3-turbo',
   intentTimeoutMs: 4_000,
   parseTimeoutMs: 8_000,
+  narrationTimeoutMs: 6_000,
   maxBatchDrafts: 100,
+  agentMaxSteps: 3,
+  agentMaxToolsPerStep: 3,
+  agentMaxListRows: 15,
 } as const;
 
 export const BUDGET_CONFIG = {

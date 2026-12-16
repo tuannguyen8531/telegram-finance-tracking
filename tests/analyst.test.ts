@@ -2,6 +2,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { answerFinanceQuestion } from '../src/ai/analyst';
 import { createTestDb, type MockD1Database } from './helpers/mock-d1';
 import { listCategories } from '../src/db/categories';
+import { createDebt } from '../src/db/debts';
+import { createRecurringRule } from '../src/db/recurring';
 import { createWallet } from '../src/db/wallets';
 import { upsertBudget } from '../src/db/budgets';
 import { createTransactionsBatch, softDeleteTransaction } from '../src/db/transactions';
@@ -125,4 +127,150 @@ it('rejects invalid plans before accessing financial records instead of dropping
     { ...sum, toDate: '2025-12-31' }, { ...sum, compare: { ...year, field: 'note' } },
   ]) expect(await ask(plan)).toContain('Chưa xác định');
   expect(prepare.mock.calls.every(([sql]) => !/transactions/i.test(sql))).toBe(true);
+});
+
+it('queries debts, recurring rules, monthly trends and top transaction lists', async () => {
+  const wallets = await db.prepare('SELECT id FROM wallets ORDER BY name').all<{ id: string }>();
+  const walletId = wallets.results[0]!.id;
+
+  await createDebt(db, {
+    direction: 'LENT',
+    person: 'Minh',
+    amount: 1_200_000,
+    walletId,
+    note: 'Ứng tiền đi ăn',
+    dueDate: '2026-12-01',
+  });
+  await createDebt(db, {
+    direction: 'BORROWED',
+    person: 'Lan',
+    amount: 300_000,
+    walletId,
+    note: 'Mượn tạm',
+  });
+  await createRecurringRule(db, {
+    name: 'Tiền internet',
+    type: 'EXPENSE',
+    amount: 220_000,
+    walletId,
+    categoryId: food,
+    dayOfMonth: 5,
+    note: 'VNPT',
+  });
+
+  const debtAnswer = await ask({ operation: 'DEBT' }, 'Ai đang nợ tôi?');
+  expect(debtAnswer).toContain('Đang cho vay: 1.200.000 đ');
+  expect(debtAnswer).toContain('Đang đi vay: 300.000 đ');
+  expect(debtAnswer).toContain('Số khoản quá hạn: 1');
+  expect(debtAnswer).toContain('Minh');
+
+  const recurringAnswer = await ask({ operation: 'RECURRING' }, 'Có khoản định kỳ nào không?');
+  expect(recurringAnswer).toContain('Tiền internet');
+  expect(recurringAnswer).toContain('220.000 đ');
+
+  const trendAnswer = await ask({ operation: 'TREND', months: 2, toMonth: '2026-12' }, 'Xu hướng 2 tháng?');
+  expect(trendAnswer).toContain('11/2026');
+  expect(trendAnswer).toContain('12/2026');
+  expect(trendAnswer).toContain('Tháng chi cao nhất: 12/2026');
+
+  const topList = await ask(
+    { operation: 'LIST', type: 'EXPENSE', ...year, sortBy: 'amount', limit: 3 },
+    'Top 3 khoản chi lớn nhất?',
+  );
+  expect(topList).toContain('150.000 đ');
+  expect(topList).toContain('Bữa tối');
+
+  // Enriched SUMMARY (daily average, category share %, and period comparison deltas)
+  const summaryCompare = await ask(
+    {
+      operation: 'SUMMARY',
+      fromDate: '2026-12-01',
+      toDate: today,
+      compare: { fromDate: '2026-11-01', toDate: '2026-11-30' },
+    },
+    'Tháng này chi trung bình mỗi ngày và tăng bao nhiêu phần trăm so với tháng trước?',
+  );
+  expect(summaryCompare).toContain('Chi tiêu trung bình/ngày (13 ngày):');
+  expect(summaryCompare).toContain('%');
+  expect(summaryCompare).toContain('So sánh giữa hai kỳ');
+
+  // Flexible BUDGET without fromDate/toDate (defaults to current month or explicit month)
+  await upsertBudget(db, { month: '2026-12', categoryId: food, amount: 300000 });
+  const budgetFlexible = await ask({ operation: 'BUDGET', category: 'Ăn uống' }, 'Ngân sách ăn uống?');
+  expect(budgetFlexible).toContain('Ngân sách tháng 12/2026');
+  expect(budgetFlexible).toContain('còn 150.000 đ');
+
+  // BALANCE includes net worth after open debts
+  const balanceWithDebts = await ask({ operation: 'BALANCE' }, 'Trừ hết nợ tôi còn bao nhiêu?');
+  expect(balanceWithDebts).toContain('Thực có sau vay nợ:');
+});
+
+it('supports parallel multi-tool steps and multi-turn agent reasoning with hard step cap', async () => {
+  const wallets = await db.prepare('SELECT id FROM wallets ORDER BY name').all<{ id: string }>();
+  const walletId = wallets.results[0]!.id;
+  await createDebt(db, {
+    direction: 'LENT',
+    person: 'An',
+    amount: 500_000,
+    walletId,
+  });
+
+  // Parallel steps in 1 turn: BALANCE + DEBT
+  run.mockResolvedValueOnce({
+    response: JSON.stringify({
+      steps: [{ operation: 'BALANCE' }, { operation: 'DEBT' }],
+    }),
+  });
+  run.mockResolvedValueOnce({ response: '' });
+  const combined = await answerFinanceQuestion(
+    db,
+    { run } as unknown as Ai,
+    'Số dư và sổ nợ hiện tại thế nào?',
+    today,
+  );
+  expect(combined).toContain('Tổng tài sản:');
+  expect(combined).toContain('Đang cho vay: 500.000 đ');
+  expect(run).toHaveBeenCalledTimes(2);
+  run.mockReset();
+
+  // Multi-turn loop: step 1 TREND (continue: true) -> step 2 LIST (continue: true) -> step 3 done
+  run.mockResolvedValueOnce({
+    response: JSON.stringify({ operation: 'TREND', months: 2, toMonth: '2026-12', continue: true }),
+  });
+  run.mockResolvedValueOnce({
+    response: JSON.stringify({
+      operation: 'LIST',
+      type: 'EXPENSE',
+      fromDate: '2026-12-01',
+      toDate: today,
+      sortBy: 'amount',
+      limit: 2,
+      continue: true,
+    }),
+  });
+  run.mockResolvedValueOnce({
+    response: JSON.stringify({
+      done: true,
+      answer: 'Tháng 12/2026 có khoản chi lớn nhất là Bữa tối 150.000 đ.',
+    }),
+  });
+  const multiTurn = await answerFinanceQuestion(
+    db,
+    { run } as unknown as Ai,
+    'Tháng nào gần đây chi nhiều nhất và khoản lớn nhất là gì?',
+    today,
+  );
+  expect(multiTurn).toBe('Tháng 12/2026 có khoản chi lớn nhất là Bữa tối 150.000 đ.');
+  expect(run).toHaveBeenCalledTimes(3);
+  run.mockReset();
+
+  // Rejects done on step 1 (before querying DB), oversized LIST limit, and > 3 parallel steps
+  for (const invalid of [
+    { done: true, answer: 'Bịa số 999.000 đ' },
+    { operation: 'LIST', ...year, limit: 99 },
+    { operation: 'TREND', months: 3, toMonth: '2027-01' },
+    { steps: [{ operation: 'BALANCE' }, { operation: 'DEBT' }, { operation: 'RECURRING' }, { operation: 'TREND' }] },
+  ]) {
+    expect(await ask(invalid)).toContain('Chưa xác định');
+  }
 });

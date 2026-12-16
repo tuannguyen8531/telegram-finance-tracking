@@ -46,9 +46,41 @@ export interface Metric {
   item?: { date: string; note: string; category: string; wallet: string; destination: string | null };
 }
 
-export async function transactionMetric(db: D1Database, q: TransactionQuery): Promise<Metric> {
-  const conditions = ['t.deleted_at IS NULL', 't.type = ?', 't.date BETWEEN ? AND ?'];
-  const values: (string | number)[] = [q.type, q.fromDate, q.toDate];
+export interface TransactionListQuery extends DateRange {
+  type?: TransactionType;
+  categoryIds?: string[];
+  walletId?: string;
+  keyword?: string;
+  amount?: number;
+  sortBy?: 'date' | 'amount';
+  limit: number;
+}
+
+export interface TransactionListItem {
+  date: string;
+  type: TransactionType;
+  amount: number;
+  note: string;
+  category: string;
+  wallet: string;
+  destination: string | null;
+}
+
+function buildWhereClause(q: {
+  type?: TransactionType;
+  fromDate: string;
+  toDate: string;
+  categoryIds?: string[];
+  walletId?: string;
+  keyword?: string;
+  amount?: number;
+}): { where: string; values: (string | number)[] } {
+  const conditions = ['t.deleted_at IS NULL', 't.date BETWEEN ? AND ?'];
+  const values: (string | number)[] = [q.fromDate, q.toDate];
+  if (q.type) {
+    conditions.push('t.type = ?');
+    values.push(q.type);
+  }
   if (q.categoryIds) {
     conditions.push('t.category_id IN (SELECT value FROM json_each(?))');
     values.push(JSON.stringify(q.categoryIds));
@@ -66,7 +98,34 @@ export async function transactionMetric(db: D1Database, q: TransactionQuery): Pr
     conditions.push('t.amount = ?');
     values.push(q.amount);
   }
-  const where = conditions.join(' AND ');
+  return { where: conditions.join(' AND '), values };
+}
+
+export async function listMatchingTransactions(
+  db: D1Database,
+  q: TransactionListQuery,
+): Promise<TransactionListItem[]> {
+  const { where, values } = buildWhereClause(q);
+  const orderBy =
+    q.sortBy === 'amount'
+      ? 't.amount DESC, t.date DESC, t.created_at DESC, t.id DESC'
+      : 't.date DESC, t.created_at DESC, t.id DESC';
+  const { results } = await db
+    .prepare(
+      `SELECT t.date, t.type, t.amount, substr(t.note, 1, 120) AS note,
+        COALESCE(c.name, '') AS category, w.name AS wallet, dest.name AS destination
+      FROM transactions t JOIN wallets w ON w.id = t.wallet_id
+      LEFT JOIN wallets dest ON dest.id = t.to_wallet_id
+      LEFT JOIN categories c ON c.id = t.category_id
+      WHERE ${where} ORDER BY ${orderBy} LIMIT ?`,
+    )
+    .bind(...values, q.limit)
+    .all<TransactionListItem>();
+  return results;
+}
+
+export async function transactionMetric(db: D1Database, q: TransactionQuery): Promise<Metric> {
+  const { where, values } = buildWhereClause(q);
   if (q.operation === 'MAX' || q.operation === 'MIN') {
     const order = q.operation === 'MAX' ? 'DESC' : 'ASC';
     const row = await db.prepare(`SELECT t.amount, t.date, substr(t.note, 1, 120) AS note,
