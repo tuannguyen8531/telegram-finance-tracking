@@ -32,6 +32,7 @@ interface OverviewChartsProps {
 }
 
 type TrendMode = '6m' | '7d';
+type SeriesFilter = 'expense' | 'income' | 'both';
 
 function formatAxisVnd(value: number, hideAmounts: boolean): string {
   if (hideAmounts) return '•••';
@@ -54,6 +55,18 @@ export default function OverviewCharts({
   onSelectCategory,
 }: OverviewChartsProps) {
   const [mode, setMode] = useState<TrendMode>('7d');
+  const [series, setSeries] = useState<SeriesFilter>('expense');
+
+  const handleChangeMode = (nextMode: TrendMode) => {
+    setMode(nextMode);
+    setSeries(nextMode === '7d' ? 'expense' : 'both');
+  };
+
+  const cycleSeries = () => {
+    setSeries((prev) => (prev === 'expense' ? 'income' : prev === 'income' ? 'both' : 'expense'));
+  };
+
+  const seriesLabel = series === 'expense' ? 'Chi' : series === 'income' ? 'Thu' : 'All';
 
   if (variant === 'category') {
     const categoryChartHeight = Math.max(240, expenseByCategory.length * 36);
@@ -63,7 +76,7 @@ export default function OverviewCharts({
         <div className="mb-4 shrink-0">
           <h3 className="text-base font-bold tracking-tight">Phân bổ chi tiêu</h3>
           <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-            Tháng {formatMonthLabel(month)} · chọn danh mục để xem chi tiết
+            Tháng {formatMonthLabel(month)}
           </p>
         </div>
 
@@ -156,66 +169,88 @@ export default function OverviewCharts({
   }));
 
   const sevenDayExpense = dailyTrend.reduce((sum, pt) => sum + pt.expense, 0);
+  const sevenDayIncome = dailyTrend.reduce((sum, pt) => sum + pt.income, 0);
+  const showIncome = series === 'income' || series === 'both';
+  const showExpense = series === 'expense' || series === 'both';
+  const singleBarSize = series === 'both' ? 14 : 22;
+
+  const subtitle7d =
+    series === 'expense'
+      ? `Tổng chi 7 ngày: ${formatVnd(sevenDayExpense, hideAmounts)}${
+          sevenDayIncome > 0 ? ` · Thu: +${formatVnd(sevenDayIncome, hideAmounts)}` : ''
+        }`
+      : series === 'income'
+        ? `Tổng thu 7 ngày: ${formatVnd(sevenDayIncome, hideAmounts)}`
+        : `Thu: ${formatVnd(sevenDayIncome, hideAmounts)} · Chi: ${formatVnd(sevenDayExpense, hideAmounts)}`;
 
   return (
     <section className="rounded-3xl p-5 sm:p-6 flex flex-col min-w-0 lg:h-[420px] surface-card">
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-3 shrink-0">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-4 shrink-0">
         <div>
           <h3 className="text-base font-bold tracking-tight">
             {mode === '7d' ? 'Xu hướng 7 ngày' : 'Xu hướng 6 tháng'}
           </h3>
           <p className="text-xs mt-0.5 tabular-nums" style={{ color: 'var(--text-secondary)' }}>
-            {mode === '7d'
-              ? `Tổng chi 7 ngày: ${formatVnd(sevenDayExpense, hideAmounts)} · chọn ngày để xem chi tiết`
-              : `Kết thúc tại tháng ${formatMonthLabel(month)}`}
+            {mode === '7d' ? subtitle7d : `Kết thúc tại tháng ${formatMonthLabel(month)}`}
           </p>
         </div>
 
-        {/* Radio-style period switcher matching bright finance dashboard */}
-        <div className="flex items-center gap-4 text-xs" role="group" aria-label="Chọn khoảng thời gian biểu đồ">
-          {(
-            [
-              { id: '7d', label: '7 ngày' },
-              { id: '6m', label: '6 tháng' },
-            ] as const
-          ).map((item) => {
-            const active = mode === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setMode(item.id)}
-                className="inline-flex items-center gap-1.5 font-semibold cursor-pointer transition-colors"
-                style={{ color: active ? 'var(--text-primary)' : 'var(--text-secondary)' }}
-              >
-                <span
-                  className="w-3.5 h-3.5 rounded-full border-2 flex items-center justify-center"
-                  style={{ borderColor: active ? 'var(--accent-bright)' : 'var(--border-subtle)' }}
-                  aria-hidden="true"
+        {/* Radio-style period switcher + single cycle button (Chi -> Thu -> All) */}
+        <div className="flex items-center gap-3.5 text-xs">
+          <div className="flex items-center gap-3.5" role="group" aria-label="Chọn khoảng thời gian biểu đồ">
+            {(
+              [
+                { id: '7d', label: '7 ngày' },
+                { id: '6m', label: '6 tháng' },
+              ] as const
+            ).map((item) => {
+              const active = mode === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleChangeMode(item.id)}
+                  className="inline-flex items-center gap-1.5 font-semibold cursor-pointer transition-colors"
+                  style={{ color: active ? 'var(--text-primary)' : 'var(--text-secondary)' }}
                 >
-                  {active && (
-                    <span
-                      className="w-1.5 h-1.5 rounded-full"
-                      style={{ backgroundColor: 'var(--accent-bright)' }}
-                    />
-                  )}
-                </span>
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
+                  <span
+                    className="w-3.5 h-3.5 rounded-full border-2 flex items-center justify-center"
+                    style={{ borderColor: active ? 'var(--accent-bright)' : 'var(--border-subtle)' }}
+                    aria-hidden="true"
+                  >
+                    {active && (
+                      <span
+                        className="w-1.5 h-1.5 rounded-full"
+                        style={{ backgroundColor: 'var(--accent-bright)' }}
+                      />
+                    )}
+                  </span>
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
 
-      <div className="flex items-center gap-4 text-xs mb-2 shrink-0" style={{ color: 'var(--text-secondary)' }}>
-        <span className="inline-flex items-center gap-1.5">
-          <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: 'var(--income)' }} />
-          Thu nhập
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: 'var(--expense)' }} />
-          Chi tiêu
-        </span>
+          <button
+            type="button"
+            onClick={cycleSeries}
+            title="Chuyển chế độ hiển thị: Chi → Thu → All"
+            aria-label={`Chế độ hiển thị biểu đồ: ${seriesLabel} (bấm để chuyển)`}
+            className="w-14 py-1.5 rounded-xl border text-xs font-semibold text-center cursor-pointer transition-colors hover:opacity-85 shrink-0"
+            style={{
+              backgroundColor: 'var(--bg-elevated)',
+              borderColor: 'var(--border-subtle)',
+              color:
+                series === 'expense'
+                  ? 'var(--expense)'
+                  : series === 'income'
+                    ? 'var(--income)'
+                    : 'var(--accent)',
+            }}
+          >
+            {seriesLabel}
+          </button>
+        </div>
       </div>
 
       <div className="h-56 lg:flex-1 lg:min-h-0 w-full">
@@ -264,24 +299,28 @@ export default function OverviewCharts({
                   name === 'income' ? 'Thu nhập' : 'Chi tiêu',
                 ]}
               />
-              <Bar
-                dataKey="income"
-                fill="var(--income)"
-                radius={[6, 6, 0, 0]}
-                barSize={14}
-                isAnimationActive={false}
-                activeBar={false}
-                className="cursor-pointer"
-              />
-              <Bar
-                dataKey="expense"
-                fill="var(--expense)"
-                radius={[6, 6, 0, 0]}
-                barSize={14}
-                isAnimationActive={false}
-                activeBar={false}
-                className="cursor-pointer"
-              />
+              {showIncome && (
+                <Bar
+                  dataKey="income"
+                  fill="var(--income)"
+                  radius={[6, 6, 0, 0]}
+                  barSize={singleBarSize}
+                  isAnimationActive={false}
+                  activeBar={false}
+                  className="cursor-pointer"
+                />
+              )}
+              {showExpense && (
+                <Bar
+                  dataKey="expense"
+                  fill="var(--expense)"
+                  radius={[6, 6, 0, 0]}
+                  barSize={singleBarSize}
+                  isAnimationActive={false}
+                  activeBar={false}
+                  className="cursor-pointer"
+                />
+              )}
             </BarChart>
           ) : (
             <AreaChart data={trendData} margin={{ top: 8, right: 12, left: 0, bottom: 4 }}>
@@ -329,26 +368,30 @@ export default function OverviewCharts({
                   name === 'income' ? 'Thu nhập' : 'Chi tiêu',
                 ]}
               />
-              <Area
-                type="monotone"
-                dataKey="income"
-                stroke="var(--income)"
-                strokeWidth={2.5}
-                fill="url(#incomeGrad)"
-                dot={{ r: 3, fill: 'var(--bg-card)', stroke: 'var(--income)', strokeWidth: 2 }}
-                activeDot={{ r: 5, fill: 'var(--bg-card)', stroke: 'var(--income)', strokeWidth: 2.5 }}
-                isAnimationActive={false}
-              />
-              <Area
-                type="monotone"
-                dataKey="expense"
-                stroke="var(--expense)"
-                strokeWidth={2.5}
-                fill="url(#expenseGrad)"
-                dot={{ r: 3, fill: 'var(--bg-card)', stroke: 'var(--expense)', strokeWidth: 2 }}
-                activeDot={{ r: 5, fill: 'var(--bg-card)', stroke: 'var(--expense)', strokeWidth: 2.5 }}
-                isAnimationActive={false}
-              />
+              {showIncome && (
+                <Area
+                  type="monotone"
+                  dataKey="income"
+                  stroke="var(--income)"
+                  strokeWidth={2.5}
+                  fill="url(#incomeGrad)"
+                  dot={{ r: 3, fill: 'var(--bg-card)', stroke: 'var(--income)', strokeWidth: 2 }}
+                  activeDot={{ r: 5, fill: 'var(--bg-card)', stroke: 'var(--income)', strokeWidth: 2.5 }}
+                  isAnimationActive={false}
+                />
+              )}
+              {showExpense && (
+                <Area
+                  type="monotone"
+                  dataKey="expense"
+                  stroke="var(--expense)"
+                  strokeWidth={2.5}
+                  fill="url(#expenseGrad)"
+                  dot={{ r: 3, fill: 'var(--bg-card)', stroke: 'var(--expense)', strokeWidth: 2 }}
+                  activeDot={{ r: 5, fill: 'var(--bg-card)', stroke: 'var(--expense)', strokeWidth: 2.5 }}
+                  isAnimationActive={false}
+                />
+              )}
             </AreaChart>
           )}
         </ResponsiveContainer>
@@ -361,47 +404,89 @@ export default function OverviewCharts({
       >
         {mode === '7d' ? (
           <div className="grid grid-cols-7 gap-1.5">
-            {dailyTrend.map((pt) => (
-              <button
-                key={pt.date}
-                type="button"
-                onClick={() => onSelectDay(pt.date)}
-                title={`Xem chi tiết ngày ${formatDateVi(pt.date)}`}
-                className="rounded-xl px-1 py-1.5 text-center transition-colors hover:opacity-85 cursor-pointer"
-                style={{ backgroundColor: 'var(--bg-elevated)' }}
-              >
-                <div className="text-[11px] font-medium" style={{ color: 'var(--text-secondary)' }}>
-                  {formatShortDayVi(pt.date)}
-                </div>
-                <div
-                  className="text-[11px] font-semibold tabular-nums truncate mt-0.5"
-                  style={{ color: pt.expense > 0 ? 'var(--expense)' : 'var(--text-secondary)' }}
+            {dailyTrend.map((pt) => {
+              const displayValue =
+                series === 'income'
+                  ? pt.income
+                  : series === 'expense'
+                    ? pt.expense
+                    : pt.expense > 0
+                      ? pt.expense
+                      : pt.income;
+              const isIncomeCell =
+                series === 'income' || (series === 'both' && pt.expense === 0 && pt.income > 0);
+              const cellColor =
+                displayValue > 0
+                  ? isIncomeCell
+                    ? 'var(--income)'
+                    : 'var(--expense)'
+                  : 'var(--text-secondary)';
+
+              return (
+                <button
+                  key={pt.date}
+                  type="button"
+                  onClick={() => onSelectDay(pt.date)}
+                  title={`Ngày ${formatDateVi(pt.date)} · Thu: ${formatVnd(pt.income, hideAmounts)} · Chi: ${formatVnd(pt.expense, hideAmounts)}`}
+                  className="rounded-xl px-1 py-1.5 text-center transition-colors hover:opacity-85 cursor-pointer"
+                  style={{ backgroundColor: 'var(--bg-elevated)' }}
                 >
-                  {pt.expense > 0 ? formatAxisVnd(pt.expense, hideAmounts) : '—'}
-                </div>
-              </button>
-            ))}
+                  <div className="text-[11px] font-medium" style={{ color: 'var(--text-secondary)' }}>
+                    {formatShortDayVi(pt.date)}
+                  </div>
+                  <div
+                    className="text-[11px] font-semibold tabular-nums truncate mt-0.5"
+                    style={{ color: cellColor }}
+                  >
+                    {displayValue > 0
+                      ? `${isIncomeCell && !hideAmounts ? '+' : ''}${formatAxisVnd(displayValue, hideAmounts)}`
+                      : '—'}
+                  </div>
+                </button>
+              );
+            })}
           </div>
         ) : (
           <div className="grid grid-cols-6 gap-1.5">
-            {trendData.map((pt) => (
-              <div
-                key={pt.month}
-                title={`Tháng ${pt.fullMonth}: chi ${formatVnd(pt.expense, hideAmounts)}`}
-                className="rounded-xl px-1 py-1.5 text-center"
-                style={{ backgroundColor: 'var(--bg-elevated)' }}
-              >
-                <div className="text-[11px] font-medium" style={{ color: 'var(--text-secondary)' }}>
-                  {pt.label}
-                </div>
+            {trendData.map((pt) => {
+              const displayValue =
+                series === 'income'
+                  ? pt.income
+                  : series === 'expense'
+                    ? pt.expense
+                    : pt.expense > 0
+                      ? pt.expense
+                      : pt.income;
+              const isIncomeCell =
+                series === 'income' || (series === 'both' && pt.expense === 0 && pt.income > 0);
+              const cellColor =
+                displayValue > 0
+                  ? isIncomeCell
+                    ? 'var(--income)'
+                    : 'var(--expense)'
+                  : 'var(--text-secondary)';
+
+              return (
                 <div
-                  className="text-[11px] font-semibold tabular-nums truncate mt-0.5"
-                  style={{ color: pt.expense > 0 ? 'var(--expense)' : 'var(--text-secondary)' }}
+                  key={pt.month}
+                  title={`Tháng ${pt.fullMonth} · Thu: ${formatVnd(pt.income, hideAmounts)} · Chi: ${formatVnd(pt.expense, hideAmounts)}`}
+                  className="rounded-xl px-1 py-1.5 text-center"
+                  style={{ backgroundColor: 'var(--bg-elevated)' }}
                 >
-                  {pt.expense > 0 ? formatAxisVnd(pt.expense, hideAmounts) : '—'}
+                  <div className="text-[11px] font-medium" style={{ color: 'var(--text-secondary)' }}>
+                    {pt.label}
+                  </div>
+                  <div
+                    className="text-[11px] font-semibold tabular-nums truncate mt-0.5"
+                    style={{ color: cellColor }}
+                  >
+                    {displayValue > 0
+                      ? `${isIncomeCell && !hideAmounts ? '+' : ''}${formatAxisVnd(displayValue, hideAmounts)}`
+                      : '—'}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

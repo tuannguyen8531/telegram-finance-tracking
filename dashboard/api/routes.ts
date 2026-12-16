@@ -9,6 +9,7 @@ import {
   getPeriodSummary,
   listTransactionPage,
   listTransactions,
+  summarizeFilteredTransactions,
 } from '../../src/db/transactions';
 import { listWalletsWithBalances } from '../../src/db/wallets';
 import { AppError } from '../../src/errors';
@@ -237,20 +238,27 @@ export async function handleTransactionsList(c: DashboardContext) {
       cursor = parsed;
     }
 
-    const rows = await listTransactionPage(
-      db,
-      {
-        month,
-        fromDate,
-        toDate,
-        walletId,
-        categoryId,
-        type,
-        search,
-        limit: limit + 1,
-      },
-      cursor,
-    );
+    const filterArgs = {
+      month,
+      fromDate,
+      toDate,
+      walletId,
+      categoryId,
+      type,
+      search,
+    };
+
+    const [rows, summary] = await Promise.all([
+      listTransactionPage(
+        db,
+        {
+          ...filterArgs,
+          limit: limit + 1,
+        },
+        cursor,
+      ),
+      summarizeFilteredTransactions(db, filterArgs),
+    ]);
 
     const hasMoreInDirection = rows.length > limit;
     const sliced = hasMoreInDirection ? rows.slice(0, limit) : rows;
@@ -280,6 +288,7 @@ export async function handleTransactionsList(c: DashboardContext) {
       limit,
       nextCursor,
       prevCursor,
+      summary,
     };
     return c.json(body);
   } catch (err) {

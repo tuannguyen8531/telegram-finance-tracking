@@ -163,6 +163,12 @@ export interface DashboardTransactionsResponse {
   limit: number;
   nextCursor: number | null;
   prevCursor: number | null;
+  summary: {
+    totalIncome: number;
+    totalExpense: number;
+    net: number;
+    count: number;
+  };
 }
 
 export interface DashboardTransactionDetailResponse {

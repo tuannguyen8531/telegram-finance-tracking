@@ -121,6 +121,12 @@ export interface TransactionsPageData {
   limit: number;
   nextCursor: number | null;
   prevCursor: number | null;
+  summary: {
+    totalIncome: number;
+    totalExpense: number;
+    net: number;
+    count: number;
+  };
 }
 
 export interface WalletsData {

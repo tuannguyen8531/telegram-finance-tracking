@@ -500,6 +500,12 @@ describe('Dashboard Worker Access & Local D1', () => {
     );
     const page1 = (await page1Res.json()) as DashboardTransactionsResponse;
     expect(page1.items.map((i) => i.amount)).toEqual([50_000, 40_000]);
+    expect(page1.summary).toEqual({
+      totalIncome: 0,
+      totalExpense: 120_000,
+      net: -120_000,
+      count: 3,
+    });
     expect(page1.prevCursor).toBeNull();
     expect(page1.nextCursor).not.toBeNull();
 

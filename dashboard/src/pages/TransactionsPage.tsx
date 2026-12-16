@@ -287,55 +287,60 @@ export function TransactionsPage({
             </span>
           </div>
 
-          <div className="flex flex-wrap items-end gap-3">
-            {/* Segmented Preset Control */}
-            <div
-              className="inline-flex flex-wrap items-center gap-1 p-1 rounded-2xl border"
-              style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
-              role="group"
-              aria-label="Phím tắt ngày"
-            >
-              {[
-                { id: 'all', label: 'Tất cả', onClick: () => applyDateRange('', '') },
-                { id: 'today', label: 'Hôm nay', onClick: () => applyDateRange(today, today) },
-                { id: 'yesterday', label: 'Hôm qua', onClick: () => applyDateRange(yesterday, yesterday) },
-                { id: '7d', label: '7 ngày', onClick: () => applyDateRange(sevenDaysStart, today) },
-                {
-                  id: 'month',
-                  label: 'Tháng này',
-                  onClick: () => applyDateRange(monthBounds.fromDate, monthBounds.toDate, currentMonth),
-                },
-              ].map((preset) => {
-                const active = activePreset === preset.id;
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={preset.onClick}
-                    className={`min-h-9 px-3.5 py-1.5 rounded-xl text-xs font-semibold cursor-pointer transition-all ${
-                      active ? '' : 'hover:bg-[var(--bg-elevated)]'
-                    }`}
-                    style={{
-                      backgroundColor: active ? 'var(--accent)' : 'transparent',
-                      color: active ? '#ffffff' : 'var(--text-secondary)',
-                      boxShadow: active ? '0 4px 12px -2px rgba(37, 99, 235, 0.35)' : undefined,
-                    }}
-                  >
-                    {preset.label}
-                  </button>
-                );
-              })}
+          <div className="flex flex-col lg:flex-row lg:items-end gap-3">
+            {/* Segmented Preset Control with matching label */}
+            <div className="flex flex-col gap-1 min-w-0">
+              <span className="text-[11px] font-medium" style={{ color: 'var(--text-secondary)' }}>
+                Khoảng nhanh
+              </span>
+              <div
+                className="flex items-center gap-1 p-1 rounded-2xl border overflow-x-auto no-scrollbar max-w-full"
+                style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
+                role="group"
+                aria-label="Phím tắt ngày"
+              >
+                {[
+                  { id: 'all', label: 'Tất cả', onClick: () => applyDateRange('', '') },
+                  { id: 'today', label: 'Hôm nay', onClick: () => applyDateRange(today, today) },
+                  { id: 'yesterday', label: 'Hôm qua', onClick: () => applyDateRange(yesterday, yesterday) },
+                  { id: '7d', label: '7 ngày', onClick: () => applyDateRange(sevenDaysStart, today) },
+                  {
+                    id: 'month',
+                    label: 'Tháng này',
+                    onClick: () => applyDateRange(monthBounds.fromDate, monthBounds.toDate, currentMonth),
+                  },
+                ].map((preset) => {
+                  const active = activePreset === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={preset.onClick}
+                      className={`min-h-9 px-3 sm:px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-all ${
+                        active ? '' : 'hover:bg-[var(--bg-elevated)]'
+                      }`}
+                      style={{
+                        backgroundColor: active ? 'var(--accent)' : 'transparent',
+                        color: active ? '#ffffff' : 'var(--text-secondary)',
+                        boxShadow: active ? '0 4px 12px -2px rgba(37, 99, 235, 0.35)' : undefined,
+                      }}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             <div
-              className="hidden sm:block w-px h-7 self-center"
+              className="hidden lg:block w-px h-9 self-end mb-1"
               style={{ backgroundColor: 'var(--border-subtle)' }}
               aria-hidden="true"
             />
 
             {/* Specific single day picker + prev/next day steppers */}
-            <div className="flex items-end gap-2">
-              <label className="flex flex-col gap-1">
+            <div className="flex items-end gap-2 w-full sm:w-auto">
+              <label className="flex flex-col gap-1 flex-1 sm:flex-initial">
                 <span className="text-[11px] font-medium" style={{ color: 'var(--text-secondary)' }}>
                   Chọn ngày cụ thể
                 </span>
@@ -351,7 +356,7 @@ export function TransactionsPage({
                       applyDateRange('', '');
                     }
                   }}
-                  className="min-h-9 rounded-xl border px-3 py-1.5 text-sm tabular-nums cursor-pointer"
+                  className="w-full sm:w-auto min-h-11 rounded-2xl border px-3.5 py-2 text-sm tabular-nums cursor-pointer"
                   style={{
                     backgroundColor: 'var(--bg-card)',
                     borderColor: 'var(--border-subtle)',
@@ -362,7 +367,7 @@ export function TransactionsPage({
 
               {isSingleDay && (
                 <div
-                  className="inline-flex items-center rounded-xl border"
+                  className="inline-flex items-center rounded-2xl border shrink-0"
                   style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
                 >
                   <button
@@ -373,7 +378,7 @@ export function TransactionsPage({
                     }}
                     aria-label="Lùi 1 ngày"
                     title="Ngày trước"
-                    className="min-w-9 min-h-9 flex items-center justify-center cursor-pointer"
+                    className="min-w-10 min-h-11 flex items-center justify-center cursor-pointer"
                     style={{ color: 'var(--text-secondary)' }}
                   >
                     <ChevronLeft className="w-4 h-4" />
@@ -386,7 +391,7 @@ export function TransactionsPage({
                     }}
                     aria-label="Tiến 1 ngày"
                     title="Ngày sau"
-                    className="min-w-9 min-h-9 flex items-center justify-center cursor-pointer"
+                    className="min-w-10 min-h-11 flex items-center justify-center cursor-pointer"
                     style={{ color: 'var(--text-secondary)' }}
                   >
                     <ChevronRight className="w-4 h-4" />
@@ -620,6 +625,57 @@ export function TransactionsPage({
         )}
       </section>
 
+      {/* Filtered Totals Summary Strip (across ALL matching transactions, not just current page) */}
+      {page && (
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          <div
+            className="rounded-2xl px-4 py-3 flex flex-col gap-0.5 surface-card"
+          >
+            <span className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }}>
+              Tổng thu
+            </span>
+            <span className="text-base sm:text-lg font-bold tabular-nums" style={{ color: 'var(--income)' }}>
+              {page.summary.totalIncome > 0 && !hideAmounts ? '+' : ''}
+              {formatVnd(page.summary.totalIncome, hideAmounts)}
+            </span>
+          </div>
+
+          <div
+            className="rounded-2xl px-4 py-3 flex flex-col gap-0.5 surface-card"
+          >
+            <span className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }}>
+              Tổng chi
+            </span>
+            <span className="text-base sm:text-lg font-bold tabular-nums" style={{ color: 'var(--expense)' }}>
+              {page.summary.totalExpense > 0 && !hideAmounts ? '−' : ''}
+              {formatVnd(page.summary.totalExpense, hideAmounts)}
+            </span>
+          </div>
+
+          <div
+            className="col-span-2 sm:col-span-1 rounded-2xl px-4 py-3 flex flex-col gap-0.5 surface-card"
+          >
+            <span className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }}>
+              Chênh lệch
+            </span>
+            <span
+              className="text-base sm:text-lg font-bold tabular-nums"
+              style={{
+                color:
+                  page.summary.net > 0
+                    ? 'var(--income)'
+                    : page.summary.net < 0
+                      ? 'var(--expense)'
+                      : 'var(--text-primary)',
+              }}
+            >
+              {page.summary.net > 0 && !hideAmounts ? '+' : ''}
+              {formatVnd(page.summary.net, hideAmounts)}
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* Section Heading */}
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
         <h2 className="text-base font-semibold">Lịch sử giao dịch</h2>
@@ -628,8 +684,8 @@ export function TransactionsPage({
             ? 'Đang tải...'
             : !page ? 'Chưa tải được giao dịch.'
             : isSingleDay
-              ? `Ngày ${formatDateVi(fromDate)} · ${pageItemsCount} giao dịch trên trang này`
-              : `${pageItemsCount} giao dịch trên trang này`}
+              ? `Ngày ${formatDateVi(fromDate)} · ${page.summary.count} giao dịch`
+              : `${pageItemsCount} / ${page.summary.count} giao dịch`}
         </p>
       </div>
 

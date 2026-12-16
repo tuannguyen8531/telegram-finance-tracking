@@ -421,7 +421,17 @@ export async function listTransactionPage(db: D1Database, filter: ListTransactio
   return rows.map(row => ({ ...mapTransactionDetail(row), cursor: row.page_cursor }));
 }
 
-async function queryTransactions(db: D1Database, filter?: ListTransactionsFilter, cursor?: number) {
+export interface FilteredTransactionsSummary {
+  totalIncome: number;
+  totalExpense: number;
+  net: number;
+  count: number;
+}
+
+function buildTransactionWhere(filter?: ListTransactionsFilter): {
+  conditions: string[];
+  bindings: unknown[];
+} {
   const conditions: string[] = [];
   const bindings: unknown[] = [];
 
@@ -467,6 +477,49 @@ async function queryTransactions(db: D1Database, filter?: ListTransactionsFilter
     conditions.push('INSTR(lower(t.note), lower(?)) > 0');
     bindings.push(filter.search.trim());
   }
+
+  return { conditions, bindings };
+}
+
+export async function summarizeFilteredTransactions(
+  db: D1Database,
+  filter?: ListTransactionsFilter,
+): Promise<FilteredTransactionsSummary> {
+  const { conditions, bindings } = buildTransactionWhere(filter);
+  const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+  const stmt = db.prepare(`
+    SELECT
+      COALESCE(SUM(CASE WHEN t.type = 'INCOME' THEN t.amount ELSE 0 END), 0) AS total_income,
+      COALESCE(SUM(CASE WHEN t.type = 'EXPENSE' THEN t.amount ELSE 0 END), 0) AS total_expense,
+      COUNT(*) AS total_count
+    FROM transactions t
+    ${where}
+  `);
+  const row =
+    bindings.length > 0
+      ? await stmt.bind(...bindings).first<{
+          total_income: number;
+          total_expense: number;
+          total_count: number;
+        }>()
+      : await stmt.first<{
+          total_income: number;
+          total_expense: number;
+          total_count: number;
+        }>();
+
+  const totalIncome = row?.total_income ?? 0;
+  const totalExpense = row?.total_expense ?? 0;
+  return {
+    totalIncome,
+    totalExpense,
+    net: totalIncome - totalExpense,
+    count: row?.total_count ?? 0,
+  };
+}
+
+async function queryTransactions(db: D1Database, filter?: ListTransactionsFilter, cursor?: number) {
+  const { conditions, bindings } = buildTransactionWhere(filter);
 
   if (cursor) {
     const comparison = cursor < 0 ? '>' : '<';
