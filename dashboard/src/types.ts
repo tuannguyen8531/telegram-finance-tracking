@@ -1,6 +1,8 @@
 export type TransactionType = 'INCOME' | 'EXPENSE' | 'TRANSFER';
 export type WalletType = 'CASH' | 'BANK' | 'EWALLET' | 'OTHER';
 export type CategoryType = 'INCOME' | 'EXPENSE';
+export type DebtDirection = 'LENT' | 'BORROWED';
+export type DebtStatus = 'OPEN' | 'SETTLED';
 export type BudgetUiStatus = 'within' | 'warning' | 'reached' | 'exceeded';
 
 export interface SessionData {
@@ -62,6 +64,32 @@ export interface CategoryItem {
   isArchived: boolean;
 }
 
+export interface DebtItem {
+  id: string;
+  direction: DebtDirection;
+  person: string;
+  amount: number;
+  walletId: string;
+  walletName: string;
+  note: string;
+  dueDate: string;
+  status: DebtStatus;
+  settledAt: string;
+  settledTxId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DebtsSummary {
+  totalLent: number;
+  totalBorrowed: number;
+  net: number;
+  openCount: number;
+  lentCount: number;
+  borrowedCount: number;
+  overdueCount: number;
+}
+
 export interface TrendPoint {
   month: string;
   income: number;
@@ -113,6 +141,10 @@ export interface OverviewData {
   expenseByCategory: CategoryExpense[];
   budgets: BudgetItem[];
   recentTransactions: TransactionItem[];
+  debts: {
+    summary: DebtsSummary;
+    openItems: DebtItem[];
+  };
 }
 
 export interface TransactionsPageData {
@@ -139,6 +171,13 @@ export interface WalletsData {
 export interface CategoriesData {
   ok: true;
   items: CategoryItem[];
+}
+
+export interface DebtsData {
+  ok: true;
+  today: string;
+  summary: DebtsSummary;
+  items: DebtItem[];
 }
 
 export interface BudgetsData {

@@ -1,11 +1,27 @@
-import { useState } from 'react';
-import { ArrowRight, Banknote, Landmark, Smartphone, Star, Wallet } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import {
+  ArrowDownLeft,
+  ArrowRight,
+  ArrowUpRight,
+  Banknote,
+  CheckCircle2,
+  Clock,
+  Landmark,
+  Scale,
+  Smartphone,
+  Star,
+  Wallet,
+} from 'lucide-react';
 import { formatDateVi, formatVnd, WALLET_TYPE_LABELS } from '../format';
-import type { WalletsData, WalletType } from '../types';
+import type { DebtDirection, DebtStatus, DebtsData, WalletsData, WalletType } from '../types';
 
 interface WalletsPageProps {
   wallets: WalletsData | null;
+  debts: DebtsData | null;
+  debtsLoading: boolean;
+  today: string;
   hideAmounts: boolean;
+  focusDebtsNonce: number;
   onSelectWallet: (walletId: string) => void;
 }
 
@@ -18,8 +34,25 @@ const WALLET_TYPE_META: Record<WalletType, { icon: typeof Wallet; color: string 
 
 const SEGMENT_COLORS = ['#2563eb', '#fb7155', '#10b981', '#f5b942', '#8b5cf6', '#06b6d4'];
 
-export function WalletsPage({ wallets, hideAmounts, onSelectWallet }: WalletsPageProps) {
+export function WalletsPage({
+  wallets,
+  debts,
+  debtsLoading,
+  today,
+  hideAmounts,
+  focusDebtsNonce,
+  onSelectWallet,
+}: WalletsPageProps) {
   const [showArchived, setShowArchived] = useState(false);
+  const [debtStatusFilter, setDebtStatusFilter] = useState<'ALL' | DebtStatus>('OPEN');
+  const [debtDirectionFilter, setDebtDirectionFilter] = useState<'ALL' | DebtDirection>('ALL');
+  const debtsSectionRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (focusDebtsNonce > 0) {
+      debtsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [focusDebtsNonce]);
 
   const allWallets = wallets?.items ?? [];
   const activeWallets = allWallets.filter((w) => !w.isArchived);
@@ -29,6 +62,25 @@ export function WalletsPage({ wallets, hideAmounts, onSelectWallet }: WalletsPag
   const totalAssets = wallets?.totalAssets ?? 0;
   const totalOpening = allWallets.reduce((sum, w) => sum + w.openingBalance, 0);
   const totalChange = totalAssets - totalOpening;
+
+  const debtItems = debts?.items ?? [];
+  const debtSummary = debts?.summary ?? {
+    totalLent: 0,
+    totalBorrowed: 0,
+    net: 0,
+    openCount: 0,
+    lentCount: 0,
+    borrowedCount: 0,
+    overdueCount: 0,
+  };
+  const effectiveToday = debts?.today || today;
+  const settledDebtCount = debtItems.filter((d) => d.status === 'SETTLED').length;
+  const filteredDebts = debtItems.filter((d) => {
+    if (debtStatusFilter !== 'ALL' && d.status !== debtStatusFilter) return false;
+    if (debtDirectionFilter !== 'ALL' && d.direction !== debtDirectionFilter) return false;
+    return true;
+  });
+  const netWorthAfterDebts = totalAssets + debtSummary.net;
 
   const positiveSum = activeWallets.reduce((sum, w) => sum + (w.balance > 0 ? w.balance : 0), 0);
   const distribution = activeWallets.map((w, idx) => ({
@@ -81,6 +133,17 @@ export function WalletsPage({ wallets, hideAmounts, onSelectWallet }: WalletsPag
                   >
                     {totalChange > 0 && !hideAmounts ? '+' : ''}
                     {formatVnd(totalChange, hideAmounts)} so với ban đầu
+                  </span>
+                </>
+              )}
+              {debtSummary.openCount > 0 && (
+                <>
+                  <span style={{ color: 'var(--text-secondary)' }}>·</span>
+                  <span style={{ color: 'var(--text-secondary)' }}>
+                    Thực có sau vay nợ:{' '}
+                    <strong style={{ color: 'var(--text-primary)' }}>
+                      {formatVnd(netWorthAfterDebts, hideAmounts)}
+                    </strong>
                   </span>
                 </>
               )}
@@ -318,6 +381,316 @@ export function WalletsPage({ wallets, hideAmounts, onSelectWallet }: WalletsPag
           })}
         </div>
       )}
+
+      {/* Debts & Lending Section */}
+      <div
+        ref={debtsSectionRef}
+        id="debts-section"
+        className="rounded-3xl p-5 sm:p-6 space-y-5 surface-card scroll-mt-24"
+      >
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+          <div>
+            <h2 className="text-base sm:text-lg font-bold tracking-tight">Sổ nợ & Cho vay</h2>
+            <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+              Theo dõi các khoản cho vay, ứng trước và đi vay từ sổ Telegram.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Status segmented filter */}
+            <div
+              className="inline-flex items-center p-1 rounded-xl border text-xs font-semibold"
+              style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+              role="group"
+              aria-label="Lọc trạng thái khoản vay nợ"
+            >
+              {(
+                [
+                  { id: 'OPEN', label: `Đang mở (${debtSummary.openCount})` },
+                  { id: 'SETTLED', label: `Đã tất toán (${settledDebtCount})` },
+                  { id: 'ALL', label: 'Tất cả' },
+                ] as const
+              ).map((opt) => {
+                const active = debtStatusFilter === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setDebtStatusFilter(opt.id)}
+                    className="px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors"
+                    style={
+                      active
+                        ? { backgroundColor: 'var(--bg-card)', color: 'var(--accent)' }
+                        : { color: 'var(--text-secondary)' }
+                    }
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Direction segmented filter */}
+            <div
+              className="inline-flex items-center p-1 rounded-xl border text-xs font-semibold"
+              style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+              role="group"
+              aria-label="Lọc loại cho vay hoặc đi vay"
+            >
+              {(
+                [
+                  { id: 'ALL', label: 'Tất cả' },
+                  { id: 'LENT', label: 'Cho vay' },
+                  { id: 'BORROWED', label: 'Đi vay' },
+                ] as const
+              ).map((opt) => {
+                const active = debtDirectionFilter === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setDebtDirectionFilter(opt.id)}
+                    className="px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors"
+                    style={
+                      active
+                        ? { backgroundColor: 'var(--bg-card)', color: 'var(--accent)' }
+                        : { color: 'var(--text-secondary)' }
+                    }
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* 3 Pastel Summary Cards */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+          <div
+            className="rounded-2xl p-4 flex items-center gap-3.5"
+            style={{ backgroundColor: 'var(--kpi-mint-bg)' }}
+          >
+            <div
+              className="w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0"
+              style={{ backgroundColor: 'var(--kpi-mint-icon)' }}
+              aria-hidden="true"
+            >
+              <ArrowUpRight className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+                Đang cho vay
+              </p>
+              <p className="text-lg font-bold tracking-tight tabular-nums truncate">
+                {formatVnd(debtSummary.totalLent, hideAmounts)}
+              </p>
+              <p className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                {debtSummary.lentCount} khoản chưa thu
+              </p>
+            </div>
+          </div>
+
+          <div
+            className="rounded-2xl p-4 flex items-center gap-3.5"
+            style={{ backgroundColor: 'var(--kpi-coral-bg)' }}
+          >
+            <div
+              className="w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0"
+              style={{ backgroundColor: 'var(--kpi-coral-icon)' }}
+              aria-hidden="true"
+            >
+              <ArrowDownLeft className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+                Đang đi vay
+              </p>
+              <p className="text-lg font-bold tracking-tight tabular-nums truncate">
+                {formatVnd(debtSummary.totalBorrowed, hideAmounts)}
+              </p>
+              <p className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                {debtSummary.borrowedCount} khoản chưa trả
+              </p>
+            </div>
+          </div>
+
+          <div
+            className="rounded-2xl p-4 flex items-center gap-3.5"
+            style={{ backgroundColor: 'var(--kpi-amber-bg)' }}
+          >
+            <div
+              className="w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0"
+              style={{ backgroundColor: 'var(--kpi-amber-icon)' }}
+              aria-hidden="true"
+            >
+              <Scale className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+                Cân đối vay nợ
+              </p>
+              <p className="text-lg font-bold tracking-tight tabular-nums truncate">
+                {debtSummary.net > 0 && !hideAmounts ? '+' : ''}
+                {formatVnd(debtSummary.net, hideAmounts)}
+              </p>
+              <p
+                className="text-[11px]"
+                style={{
+                  color: debtSummary.overdueCount > 0 ? 'var(--expense)' : 'var(--text-secondary)',
+                }}
+              >
+                {debtSummary.overdueCount > 0
+                  ? `${debtSummary.overdueCount} khoản quá hạn`
+                  : 'Cho vay − Đi vay'}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Debts List */}
+        {debtsLoading && !debts ? (
+          <div className="py-10 text-center text-sm" style={{ color: 'var(--text-secondary)' }}>
+            Đang tải danh sách vay nợ...
+          </div>
+        ) : filteredDebts.length === 0 ? (
+          <div
+            className="rounded-2xl border border-dashed py-10 px-5 text-center space-y-1.5"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          >
+            <p className="text-sm font-semibold">
+              {debtStatusFilter === 'OPEN'
+                ? 'Không có khoản vay nợ đang mở'
+                : debtStatusFilter === 'SETTLED'
+                  ? 'Chưa có khoản vay nợ đã tất toán'
+                  : 'Chưa có khoản vay nợ nào'}
+            </p>
+            <p className="text-xs max-w-md mx-auto" style={{ color: 'var(--text-secondary)' }}>
+              Dùng lệnh <code className="font-mono">/debt</code> trên Telegram để ghi nhận khoản cho vay, ứng trước hoặc đi vay.
+            </p>
+          </div>
+        ) : (
+          <div className="divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
+            {filteredDebts.map((debt) => {
+              const isLent = debt.direction === 'LENT';
+              const isSettled = debt.status === 'SETTLED';
+              const isOverdue = !isSettled && Boolean(debt.dueDate && debt.dueDate < effectiveToday);
+              const isDueToday =
+                !isSettled && Boolean(debt.dueDate && debt.dueDate === effectiveToday);
+
+              const accentColor = isSettled
+                ? 'var(--text-secondary)'
+                : isLent
+                  ? 'var(--income)'
+                  : 'var(--expense)';
+              const softBg = isSettled
+                ? 'var(--bg-elevated)'
+                : isLent
+                  ? 'var(--income-soft)'
+                  : 'var(--expense-soft)';
+
+              const createdDate = debt.createdAt.slice(0, 10);
+              const settledDate = debt.settledAt ? debt.settledAt.slice(0, 10) : '';
+
+              return (
+                <div
+                  key={debt.id}
+                  className={`py-3.5 first:pt-1 last:pb-1 flex items-start sm:items-center gap-3.5 ${
+                    isSettled ? 'opacity-75' : ''
+                  }`}
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                >
+                  <div
+                    className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 mt-0.5 sm:mt-0"
+                    style={{ backgroundColor: softBg, color: accentColor }}
+                    aria-hidden="true"
+                  >
+                    {isSettled ? (
+                      <CheckCircle2 className="w-4.5 h-4.5" />
+                    ) : isLent ? (
+                      <ArrowUpRight className="w-4.5 h-4.5" />
+                    ) : (
+                      <ArrowDownLeft className="w-4.5 h-4.5" />
+                    )}
+                  </div>
+
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className="font-semibold text-sm truncate">{debt.person}</p>
+                      <span
+                        className="text-[11px] font-semibold px-2 py-0.5 rounded-full"
+                        style={{
+                          backgroundColor: isLent ? 'var(--income-soft)' : 'var(--expense-soft)',
+                          color: isLent ? 'var(--income)' : 'var(--expense)',
+                        }}
+                      >
+                        {isLent ? 'Cho vay' : 'Đi vay'}
+                      </span>
+                      {isSettled ? (
+                        <span
+                          className="text-[11px] font-semibold px-2 py-0.5 rounded-full"
+                          style={{
+                            backgroundColor: 'var(--bg-elevated)',
+                            color: 'var(--text-secondary)',
+                          }}
+                        >
+                          Đã tất toán
+                        </span>
+                      ) : isOverdue ? (
+                        <span
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full"
+                          style={{
+                            backgroundColor: 'var(--expense-soft)',
+                            color: 'var(--expense)',
+                          }}
+                        >
+                          <Clock className="w-3 h-3" />
+                          Quá hạn
+                        </span>
+                      ) : isDueToday ? (
+                        <span
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full"
+                          style={{
+                            backgroundColor: 'var(--warning-soft)',
+                            color: 'var(--warning)',
+                          }}
+                        >
+                          <Clock className="w-3 h-3" />
+                          Đến hạn hôm nay
+                        </span>
+                      ) : null}
+                    </div>
+
+                    <p className="text-xs truncate" style={{ color: 'var(--text-secondary)' }}>
+                      {[
+                        debt.note || null,
+                        debt.walletName,
+                        `Tạo ${formatDateVi(createdDate)}`,
+                        debt.dueDate ? `Hạn ${formatDateVi(debt.dueDate)}` : null,
+                        isSettled && settledDate ? `Tất toán ${formatDateVi(settledDate)}` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </p>
+                  </div>
+
+                  <div className="text-right shrink-0">
+                    <p
+                      className="text-sm sm:text-base font-bold tabular-nums"
+                      style={{ color: accentColor }}
+                    >
+                      {formatVnd(debt.amount, hideAmounts)}
+                    </p>
+                    <p className="text-[11px] font-mono" style={{ color: 'var(--text-secondary)' }}>
+                      #{debt.id.slice(0, 6)}
+                    </p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
     </section>
   );
 }

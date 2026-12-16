@@ -1,6 +1,8 @@
 import { lazy, Suspense } from 'react';
 import {
+  ArrowDownLeft,
   ArrowLeftRight,
+  ArrowUpRight,
   ChevronLeft,
   ChevronRight,
   Minus,
@@ -41,6 +43,7 @@ interface OverviewPageProps {
   onSelectCategory: (categoryId: string) => void;
   onViewAllTransactions: () => void;
   onViewWallets: () => void;
+  onViewDebts: () => void;
   onAuthError: (kind: 'expired' | 'forbidden' | 'unconfigured') => void;
 }
 
@@ -60,6 +63,7 @@ export function OverviewPage({
   onSelectCategory,
   onViewAllTransactions,
   onViewWallets,
+  onViewDebts,
   onAuthError,
 }: OverviewPageProps) {
   const monthLabel = formatMonthLabel(data?.month ?? month);
@@ -562,6 +566,144 @@ export function OverviewPage({
                 <BudgetCardList budgets={data.budgets} hideAmounts={hideAmounts} />
               </section>
             )}
+
+            {/* Debts & Lending Snapshot */}
+            <section className="rounded-3xl p-5 sm:p-6 space-y-4 surface-card">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-base font-bold tracking-tight">Sổ nợ & Cho vay</h2>
+                <button
+                  type="button"
+                  onClick={onViewDebts}
+                  className="text-xs font-semibold cursor-pointer"
+                  style={{ color: 'var(--accent)' }}
+                >
+                  Xem chi tiết →
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div
+                  className="rounded-2xl p-3 space-y-1 min-w-0"
+                  style={{ backgroundColor: 'var(--income-soft)' }}
+                >
+                  <p className="text-[11px] font-semibold" style={{ color: 'var(--income)' }}>
+                    Cho vay ({data.debts.summary.lentCount})
+                  </p>
+                  <p
+                    className="text-sm font-bold tabular-nums truncate"
+                    style={{ color: 'var(--income)' }}
+                  >
+                    {formatVnd(data.debts.summary.totalLent, hideAmounts)}
+                  </p>
+                </div>
+
+                <div
+                  className="rounded-2xl p-3 space-y-1 min-w-0"
+                  style={{ backgroundColor: 'var(--expense-soft)' }}
+                >
+                  <p className="text-[11px] font-semibold" style={{ color: 'var(--expense)' }}>
+                    Đi vay ({data.debts.summary.borrowedCount})
+                  </p>
+                  <p
+                    className="text-sm font-bold tabular-nums truncate"
+                    style={{ color: 'var(--expense)' }}
+                  >
+                    {formatVnd(data.debts.summary.totalBorrowed, hideAmounts)}
+                  </p>
+                </div>
+              </div>
+
+              {data.debts.summary.overdueCount > 0 && (
+                <p
+                  className="text-xs font-semibold px-3 py-2 rounded-xl"
+                  style={{
+                    backgroundColor: 'var(--expense-soft)',
+                    color: 'var(--expense)',
+                  }}
+                >
+                  Có {data.debts.summary.overdueCount} khoản đã quá hạn thanh toán.
+                </p>
+              )}
+
+              {data.debts.openItems.length === 0 ? (
+                <p className="text-xs py-2 text-center" style={{ color: 'var(--text-secondary)' }}>
+                  Hiện không có khoản vay nợ nào đang mở.
+                </p>
+              ) : (
+                <>
+                  <div className="divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
+                    {data.debts.openItems.slice(0, 4).map((debt) => {
+                      const isLent = debt.direction === 'LENT';
+                      const isOverdue = Boolean(debt.dueDate && debt.dueDate < data.today);
+                      const isDueToday = Boolean(debt.dueDate && debt.dueDate === data.today);
+                      const accentColor = isLent ? 'var(--income)' : 'var(--expense)';
+                      const softBg = isLent ? 'var(--income-soft)' : 'var(--expense-soft)';
+
+                      return (
+                        <div
+                          key={debt.id}
+                          className="py-2.5 first:pt-0 last:pb-0 flex items-center gap-3"
+                          style={{ borderColor: 'var(--border-subtle)' }}
+                        >
+                          <div
+                            className="w-8 h-8 rounded-full flex items-center justify-center shrink-0"
+                            style={{ backgroundColor: softBg, color: accentColor }}
+                            aria-hidden="true"
+                          >
+                            {isLent ? (
+                              <ArrowUpRight className="w-4 h-4" />
+                            ) : (
+                              <ArrowDownLeft className="w-4 h-4" />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-sm font-semibold truncate">{debt.person}</p>
+                            <p
+                              className="text-[11px] truncate"
+                              style={{
+                                color: isOverdue
+                                  ? 'var(--expense)'
+                                  : isDueToday
+                                    ? 'var(--warning)'
+                                    : 'var(--text-secondary)',
+                              }}
+                            >
+                              {isOverdue
+                                ? `Quá hạn ${formatDateVi(debt.dueDate)}`
+                                : isDueToday
+                                  ? 'Đến hạn hôm nay'
+                                  : debt.dueDate
+                                    ? `Hạn ${formatDateVi(debt.dueDate)}`
+                                    : debt.note || debt.walletName}
+                            </p>
+                          </div>
+                          <span
+                            className="text-xs font-bold tabular-nums shrink-0 text-right"
+                            style={{ color: accentColor }}
+                          >
+                            {formatVnd(debt.amount, hideAmounts)}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {data.debts.openItems.length > 4 && (
+                    <button
+                      type="button"
+                      onClick={onViewDebts}
+                      className="w-full py-2 rounded-xl border border-dashed text-xs font-semibold cursor-pointer transition-opacity hover:opacity-80"
+                      style={{
+                        borderColor: 'var(--border-subtle)',
+                        color: 'var(--text-secondary)',
+                      }}
+                    >
+                      + Xem thêm {data.debts.openItems.length - 4} khoản khác
+                    </button>
+                  )}
+                </>
+              )}
+            </section>
           </div>
         </div>
       )}

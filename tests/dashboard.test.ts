@@ -7,6 +7,7 @@ import type {
   DashboardBudgetsResponse,
   DashboardCategoriesResponse,
   DashboardComparisonResponse,
+  DashboardDebtsResponse,
   DashboardEnv,
   DashboardOverviewResponse,
   DashboardTransactionDetailResponse,
@@ -15,6 +16,7 @@ import type {
 } from '../dashboard/api/types';
 import { upsertBudget } from '../src/db/budgets';
 import { listCategories } from '../src/db/categories';
+import { createDebt, settleDebt } from '../src/db/debts';
 import {
   createTransaction,
   getPeriodSummary,
@@ -778,5 +780,86 @@ describe('Dashboard Worker Access & Local D1', () => {
       delta: 500_000,
       deltaPercent: null,
     });
+  });
+
+  it('returns debts summary in overview and lists open and settled debts via /api/debts', async () => {
+    const wBank = await createWallet(db, {
+      name: 'Ngân hàng',
+      type: 'BANK',
+      openingBalance: 10_000_000,
+      openedOn: '2026-01-01',
+    });
+
+    await createDebt(db, {
+      direction: 'LENT',
+      person: 'Minh',
+      amount: 1_500_000,
+      walletId: wBank.id,
+      note: 'Ứng tiền ăn nhóm',
+      dueDate: '2020-01-01',
+    });
+    await createDebt(db, {
+      direction: 'BORROWED',
+      person: 'Lan',
+      amount: 500_000,
+      walletId: wBank.id,
+      note: 'Mượn tạm',
+      dueDate: '2099-12-31',
+    });
+    const settled = await createDebt(db, {
+      direction: 'LENT',
+      person: 'Hùng',
+      amount: 300_000,
+      walletId: wBank.id,
+      note: 'Đã trả xong',
+    });
+    await settleDebt(db, settled.id, '2026-03-10');
+
+    const app = createDashboardApp({
+      jwksFetcher: vi.fn(async () => ({ keys: [key1.publicJwk] })),
+    });
+    const token = await signJwt(key1);
+    const headers = { 'Cf-Access-Jwt-Assertion': token };
+
+    const openRes = await app.fetch(
+      new Request('https://finance-dashboard.example.workers.dev/api/debts', { headers }),
+      baseEnv({ DB: db }),
+    );
+    expect(openRes.status).toBe(200);
+    const openBody = (await openRes.json()) as DashboardDebtsResponse;
+    expect(openBody.items).toHaveLength(2);
+    expect(openBody.summary).toEqual({
+      totalLent: 1_500_000,
+      totalBorrowed: 500_000,
+      net: 1_000_000,
+      openCount: 2,
+      lentCount: 1,
+      borrowedCount: 1,
+      overdueCount: 1,
+    });
+
+    const allRes = await app.fetch(
+      new Request('https://finance-dashboard.example.workers.dev/api/debts?includeSettled=1', {
+        headers,
+      }),
+      baseEnv({ DB: db }),
+    );
+    expect(allRes.status).toBe(200);
+    const allBody = (await allRes.json()) as DashboardDebtsResponse;
+    expect(allBody.items).toHaveLength(3);
+    expect(allBody.items.filter((d) => d.status === 'SETTLED')).toHaveLength(1);
+    expect(allBody.summary.openCount).toBe(2);
+
+    const ovRes = await app.fetch(
+      new Request('https://finance-dashboard.example.workers.dev/api/overview?month=2026-03', {
+        headers,
+      }),
+      baseEnv({ DB: db }),
+    );
+    expect(ovRes.status).toBe(200);
+    const ovBody = (await ovRes.json()) as DashboardOverviewResponse;
+    expect(ovBody.debts.summary).toEqual(openBody.summary);
+    expect(ovBody.debts.openItems).toHaveLength(2);
+    expect(ovBody.debts.openItems[0]?.person).toBe('Minh');
   });
 });

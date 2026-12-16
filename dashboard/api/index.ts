@@ -6,6 +6,7 @@ import {
   handleBudgets,
   handleCategories,
   handleCompare,
+  handleDebts,
   handleOverview,
   handleTransactionDetail,
   handleTransactionsExport,
@@ -114,6 +115,7 @@ export function createDashboardApp(authOptions?: AccessAuthOptions) {
   app.get('/api/wallets', handleWallets);
   app.get('/api/categories', handleCategories);
   app.get('/api/budgets', handleBudgets);
+  app.get('/api/debts', handleDebts);
 
   app.all('/api', (c) => {
     c.header('Cache-Control', 'private, no-store');

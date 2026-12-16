@@ -1,6 +1,7 @@
 import type { Context } from 'hono';
 import { listBudgetsWithUsage } from '../../src/db/budgets';
 import { listCategories } from '../../src/db/categories';
+import { listDebts } from '../../src/db/debts';
 import { getDefaultWalletId, getTimezone } from '../../src/db/settings';
 import {
   findTransactionById,
@@ -13,7 +14,7 @@ import {
 } from '../../src/db/transactions';
 import { listWalletsWithBalances } from '../../src/db/wallets';
 import { AppError } from '../../src/errors';
-import type { BudgetWithUsage, TransactionDetail, TransactionType } from '../../src/types';
+import type { BudgetWithUsage, DebtDetail, TransactionDetail, TransactionType } from '../../src/types';
 import { currentMonthInTimezone, nowIso, todayInTimezone } from '../../src/utils/datetime';
 import { assertCalendarDate, assertMonth, assertTransactionType } from '../../src/utils/validation';
 import { buildTransactionsCsv } from './csv';
@@ -25,6 +26,9 @@ import type {
   DashboardCategoriesResponse,
   DashboardComparisonCategoryItem,
   DashboardComparisonResponse,
+  DashboardDebtItem,
+  DashboardDebtsResponse,
+  DashboardDebtsSummary,
   DashboardEnv,
   DashboardErrorResponse,
   DashboardOverviewResponse,
@@ -88,6 +92,68 @@ function mapTransaction(t: TransactionDetail): DashboardTransactionItem {
   };
 }
 
+function mapDebt(d: DebtDetail): DashboardDebtItem {
+  return {
+    id: d.id,
+    direction: d.direction,
+    person: d.person,
+    amount: d.amount,
+    walletId: d.walletId,
+    walletName: d.walletName,
+    note: d.note,
+    dueDate: d.dueDate,
+    status: d.status,
+    settledAt: d.settledAt,
+    settledTxId: d.settledTxId,
+    createdAt: d.createdAt,
+    updatedAt: d.updatedAt,
+  };
+}
+
+function summarizeDebts(items: DebtDetail[], today: string): DashboardDebtsSummary {
+  let totalLent = 0;
+  let totalBorrowed = 0;
+  let lentCount = 0;
+  let borrowedCount = 0;
+  let overdueCount = 0;
+
+  for (const item of items) {
+    if (item.status !== 'OPEN') continue;
+    if (item.direction === 'LENT') {
+      totalLent += item.amount;
+      lentCount += 1;
+    } else {
+      totalBorrowed += item.amount;
+      borrowedCount += 1;
+    }
+    if (item.dueDate && item.dueDate < today) {
+      overdueCount += 1;
+    }
+  }
+
+  return {
+    totalLent,
+    totalBorrowed,
+    net: totalLent - totalBorrowed,
+    openCount: lentCount + borrowedCount,
+    lentCount,
+    borrowedCount,
+    overdueCount,
+  };
+}
+
+function sortOpenDebtsForOverview(items: DebtDetail[], today: string): DebtDetail[] {
+  return [...items].sort((a, b) => {
+    const aOverdue = a.dueDate !== '' && a.dueDate < today ? 0 : a.dueDate !== '' ? 1 : 2;
+    const bOverdue = b.dueDate !== '' && b.dueDate < today ? 0 : b.dueDate !== '' ? 1 : 2;
+    if (aOverdue !== bOverdue) return aOverdue - bOverdue;
+    if (a.dueDate && b.dueDate && a.dueDate !== b.dueDate) {
+      return a.dueDate.localeCompare(b.dueDate);
+    }
+    return b.createdAt.localeCompare(a.createdAt);
+  });
+}
+
 function requireDb(c: DashboardContext): D1Database | null {
   return c.env.DB ?? null;
 }
@@ -118,14 +184,16 @@ export async function handleOverview(c: DashboardContext) {
     const monthParam = c.req.query('month')?.trim();
     const month = monthParam ? assertMonth(monthParam, 'Tháng báo cáo') : currentMonth;
 
-    const [wallets, summary, trend, dailyTrend, budgets, recentTransactions] = await Promise.all([
-      loadWallets(db),
-      getPeriodSummary(db, { month }),
-      getMonthlyTrend(db, month, 6),
-      getDailyTrend(db, today, 7),
-      listBudgetsWithUsage(db, month),
-      listTransactions(db, { month, limit: 8 }),
-    ]);
+    const [wallets, summary, trend, dailyTrend, budgets, recentTransactions, openDebts] =
+      await Promise.all([
+        loadWallets(db),
+        getPeriodSummary(db, { month }),
+        getMonthlyTrend(db, month, 6),
+        getDailyTrend(db, today, 7),
+        listBudgetsWithUsage(db, month),
+        listTransactions(db, { month, limit: 8 }),
+        listDebts(db, false),
+      ]);
 
     const { totalAssets } = wallets;
     const activeAssets = wallets.items
@@ -189,6 +257,10 @@ export async function handleOverview(c: DashboardContext) {
       expenseByCategory,
       budgets: budgets.map(mapBudget),
       recentTransactions: recentTransactions.map(mapTransaction),
+      debts: {
+        summary: summarizeDebts(openDebts, today),
+        openItems: sortOpenDebtsForOverview(openDebts, today).map(mapDebt),
+      },
     };
     return c.json(body);
   } catch (err) {
@@ -617,6 +689,34 @@ export async function handleCompare(c: DashboardContext) {
       expenseByCategory,
     };
 
+    return c.json(body);
+  } catch (err) {
+    return handleRouteError(c, err);
+  }
+}
+
+export async function handleDebts(c: DashboardContext) {
+  const db = requireDb(c);
+  if (!db) {
+    return c.json<DashboardErrorResponse>({ ok: false, error: 'STORAGE_ERROR' }, 503);
+  }
+
+  try {
+    const includeSettledParam = c.req.query('includeSettled')?.trim().toLowerCase();
+    const includeSettled = includeSettledParam === '1' || includeSettledParam === 'true';
+
+    const [tz, items] = await Promise.all([
+      getTimezone(db),
+      listDebts(db, includeSettled),
+    ]);
+    const today = todayInTimezone(tz);
+
+    const body: DashboardDebtsResponse = {
+      ok: true,
+      today,
+      summary: summarizeDebts(items, today),
+      items: items.map(mapDebt),
+    };
     return c.json(body);
   } catch (err) {
     return handleRouteError(c, err);

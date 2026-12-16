@@ -28,6 +28,7 @@ import { type TransactionFilterPreset, TransactionsPage } from './pages/Transact
 import { WalletsPage } from './pages/WalletsPage';
 import type {
   CategoriesData,
+  DebtsData,
   OverviewData,
   TransactionItem,
 } from './types';
@@ -60,7 +61,7 @@ const NAV_ITEMS: Array<{
     id: 'wallets',
     path: '/wallets',
     label: 'Ví tiền',
-    description: 'Số dư các ví hiện tại theo số dư ban đầu và lịch sử giao dịch.',
+    description: 'Số dư các ví hiện tại và theo dõi sổ nợ, cho vay.',
     icon: Wallet,
   },
   {
@@ -123,6 +124,10 @@ export function App() {
   const overview = snapshot?.month === month ? snapshot : null;
   const wallets = snapshot?.wallets ?? null;
   const [categories, setCategories] = useState<CategoriesData | null>(null);
+  const [debts, setDebts] = useState<DebtsData | null>(null);
+  const [debtsLoading, setDebtsLoading] = useState(false);
+  const [debtsError, setDebtsError] = useState<string | null>(null);
+  const [focusDebtsNonce, setFocusDebtsNonce] = useState(0);
   const [selectedTx, setSelectedTx] = useState<TransactionItem | null>(null);
   const [txFilterPreset, setTxFilterPreset] = useState<TransactionFilterPreset | null>(null);
   const [drilledFromOverview, setDrilledFromOverview] = useState(false);
@@ -228,7 +233,32 @@ export function App() {
       });
     return () => controller.abort();
   }, [needsCategories, refreshKey]);
-  const errorMessage = networkError || (needsCategories && categoryError);
+  const needsDebts = activeTab === 'wallets';
+  useEffect(() => {
+    if (!needsDebts) return;
+    const controller = new AbortController();
+    setDebtsLoading(true);
+    setDebtsError(null);
+    void apiGet<DebtsData>('/api/debts?includeSettled=1', controller.signal)
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        if (res.ok) setDebts(res.data);
+        else if (res.kind === 'expired' || res.kind === 'forbidden' || res.kind === 'unconfigured') {
+          setAuthError(res.kind);
+        } else {
+          setDebtsError(res.message || 'Không thể tải sổ nợ.');
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setDebtsError('Mất kết nối khi tải sổ nợ.');
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setDebtsLoading(false);
+      });
+    return () => controller.abort();
+  }, [needsDebts, refreshKey]);
+  const errorMessage =
+    networkError || (needsCategories && categoryError) || (needsDebts && debtsError);
 
   const navigateTab = useCallback((nextTab: NavTab) => {
     if (nextTab !== 'transactions') {
@@ -294,6 +324,11 @@ export function App() {
     });
     setDrilledFromOverview(false);
     navigateTab('transactions');
+  };
+
+  const handleViewDebtsFromOverview = () => {
+    setFocusDebtsNonce((n) => n + 1);
+    navigateTab('wallets');
   };
 
   const currentLedgerMonth = overview?.currentMonth ?? defaultCurrentMonth();
@@ -554,6 +589,7 @@ export function App() {
                   onSelectCategory={handleSelectCategoryFromOverview}
                   onViewAllTransactions={() => navigateTab('transactions')}
                   onViewWallets={() => navigateTab('wallets')}
+                  onViewDebts={handleViewDebtsFromOverview}
                   onAuthError={setAuthError}
                 />
               )}
@@ -584,7 +620,11 @@ export function App() {
               {activeTab === 'wallets' && (
                 <WalletsPage
                   wallets={wallets}
+                  debts={debts}
+                  debtsLoading={debtsLoading}
+                  today={currentLedgerToday}
                   hideAmounts={hideAmounts}
+                  focusDebtsNonce={focusDebtsNonce}
                   onSelectWallet={handleSelectWallet}
                 />
               )}

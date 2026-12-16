@@ -1,6 +1,8 @@
 import type {
   BudgetStatus,
   CategoryType,
+  DebtDirection,
+  DebtStatus,
   TransactionType,
   WalletType,
 } from '../../src/types';
@@ -104,6 +106,32 @@ export interface DashboardCategoryItem {
   isArchived: boolean;
 }
 
+export interface DashboardDebtItem {
+  id: string;
+  direction: DebtDirection;
+  person: string;
+  amount: number;
+  walletId: string;
+  walletName: string;
+  note: string;
+  dueDate: string;
+  status: DebtStatus;
+  settledAt: string;
+  settledTxId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DashboardDebtsSummary {
+  totalLent: number;
+  totalBorrowed: number;
+  net: number;
+  openCount: number;
+  lentCount: number;
+  borrowedCount: number;
+  overdueCount: number;
+}
+
 export interface DashboardTrendPoint {
   month: string;
   income: number;
@@ -155,6 +183,10 @@ export interface DashboardOverviewResponse {
   expenseByCategory: DashboardCategoryExpense[];
   budgets: DashboardBudgetItem[];
   recentTransactions: DashboardTransactionItem[];
+  debts: {
+    summary: DashboardDebtsSummary;
+    openItems: DashboardDebtItem[];
+  };
 }
 
 export interface DashboardTransactionsResponse {
@@ -186,6 +218,13 @@ export interface DashboardWalletsResponse {
 export interface DashboardCategoriesResponse {
   ok: true;
   items: DashboardCategoryItem[];
+}
+
+export interface DashboardDebtsResponse {
+  ok: true;
+  today: string;
+  summary: DashboardDebtsSummary;
+  items: DashboardDebtItem[];
 }
 
 export interface DashboardBudgetsResponse {
