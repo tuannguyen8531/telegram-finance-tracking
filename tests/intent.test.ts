@@ -25,7 +25,7 @@ beforeEach(async () => {
   })).id;
   vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
     sent.push(JSON.parse(String(init.body)));
-    return Response.json({ ok: true, result: { message_id: 100 } });
+    return Response.json({ ok: true, result: { message_id: 99 + sent.length } });
   });
 });
 
@@ -181,4 +181,53 @@ it('treats paying an overdue fee as a transaction draft rather than a debt quest
   expect(preview.text).toContain('Xác nhận giao dịch');
   expect(preview.text).toContain('50.000 đ');
   expect(rows()).toHaveLength(0);
+});
+
+const expensePlan = {
+  operation: 'SUM', type: 'EXPENSE', category: 'Ăn uống', fromDate: '2026-12-01', toDate: today,
+};
+function planAnswer(plan: unknown) {
+  run.mockResolvedValueOnce({ response: JSON.stringify(plan) })
+    .mockResolvedValueOnce({ response: 'Đã tra cứu' });
+}
+
+it('uses the replied answer even after an unrelated question and a transaction draft', async () => {
+  planAnswer(expensePlan);
+  await send('Tháng này ăn uống hết bao nhiêu?');
+  run.mockRejectedValueOnce(new Error('quota'));
+  await send('/add xăng 50k');
+  planAnswer({ operation: 'BALANCE', wallet: 'Tiền mặt' });
+  await send('/ask Số dư ví Tiền mặt?');
+  expect(JSON.parse(run.mock.calls[3]![1].messages[1].content).previousQueries).toBeUndefined();
+  planAnswer({ ...expensePlan, fromDate: '2026-11-01', toDate: '2026-11-30' });
+  await send('/ask Còn tháng trước?', true);
+  expect(JSON.parse(run.mock.calls[5]![1].messages[1].content).previousQueries).toEqual([expensePlan]);
+  expect(rows()).toHaveLength(0);
+});
+
+it('expires implicit context after five minutes and explicit replies after seven days', async () => {
+  planAnswer(expensePlan);
+  await send('/ask Chi ăn uống?');
+  vi.setSystemTime(Date.now() + 300_000);
+  expect((await send('Còn tháng trước?')).text).toContain('Reply');
+  planAnswer(expensePlan);
+  await send('Còn tháng trước?', true);
+  expect(JSON.parse(run.mock.calls[2]![1].messages[1].content).previousQueries).toEqual([expensePlan]);
+  vi.setSystemTime(Date.now() + 7 * 86400_000);
+  expect((await send('Còn tháng trước?', true)).text).toContain('Reply');
+  expect(run).toHaveBeenCalledTimes(4);
+});
+
+it('keeps recent analysis across a draft, never guesses a missing Reply target', async () => {
+  planAnswer(expensePlan);
+  await send('/ask Tiền ăn tháng này?');
+  run.mockRejectedValueOnce(new Error('quota'));
+  await send('/add xăng 50k');
+  const msg = await update({ message: { chat: user, from: user, message_id: 456,
+    text: 'Còn tháng trước?', reply_to_message: { message_id: 999 } } });
+  expect(msg.text).toContain('Reply');
+  planAnswer(expensePlan);
+  await send('Trung bình mỗi ngày bao nhiêu?');
+  expect(JSON.parse(run.mock.calls[3]![1].messages[1].content).previousQueries).toEqual([expensePlan]);
+  expect(run).toHaveBeenCalledTimes(5);
 });

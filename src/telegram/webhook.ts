@@ -123,7 +123,9 @@ async function processRegisteredUpdate(
   }
   const command = text.startsWith('/') ? text : managementReply(message.reply_to_message, env.TELEGRAM_BOT_TOKEN, text);
   if (command) {
-    await handleSlashCommand(env.DB, env.AI, tg, chatId, command);
+    await handleSlashCommand(env.DB, env.AI, tg, chatId, command, {
+      userId: String(message.from!.id), repliedToId: message.reply_to_message?.message_id,
+    });
     return;
   }
   await routeText(env, ctx, tg, chatId, text, 'auto', message.reply_to_message?.message_id);
