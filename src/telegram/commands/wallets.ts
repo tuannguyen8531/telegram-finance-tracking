@@ -1,10 +1,9 @@
-import { getDefaultWalletId, setDefaultWalletId } from '../../db/settings';
+import { setDefaultWalletId } from '../../db/settings';
 import {
   archiveWallet,
-  calculateTotalAssets,
+  getWalletOverview,
   createWallet,
   findWalletByName,
-  listWalletsWithBalances,
   updateWallet,
 } from '../../db/wallets';
 import { AppError } from '../../errors';
@@ -116,40 +115,32 @@ export async function handleWalletCommand(ctx: CommandContext): Promise<void> {
       );
       return;
     }
-
-    case '/wallet':
-    case '/balance': {
-      const [activeWallets, totalAssets, defaultWalletId] = await Promise.all([
-        listWalletsWithBalances(db, false),
-        calculateTotalAssets(db),
-        getDefaultWalletId(db),
-      ]);
-      if (activeWallets.length === 0) {
-        await tg.sendMessage(
-          chatId,
-          'Chưa có ví nào. Hãy tạo ví đầu tiên bằng lệnh:\n/wallet add Tiền mặt | CASH | 0',
-          managementButtons('/wallet', true),
-        );
-        return;
-      }
-      const activeTotal = activeWallets.reduce((sum, w) => sum + w.balance, 0);
-      const archivedDiff = totalAssets - activeTotal;
-      const effectiveDefaultId =
-        activeWallets.find((w) => w.id === defaultWalletId)?.id ?? activeWallets[0]?.id;
-      const lines = [
-        'Số dư các ví hiện tại',
-        '',
-        ...activeWallets.map((w) => {
-          const defMark = activeWallets.length > 1 && w.id === effectiveDefaultId ? '*' : '';
-          const negTag = w.balance < 0 ? ' (số dư âm)' : '';
-          return `• ${w.name}${defMark} (${walletTypes[w.type]}): ${formatVnd(w.balance)}${negTag}`;
-        }),
-        '',
-        `Tổng tài sản: ${formatVnd(totalAssets)}` +
-          (archivedDiff !== 0 ? ' (đã gồm ví lưu trữ còn số dư)' : ''),
-      ];
-      await tg.sendMessage(chatId, lines.join('\n'), managementButtons('/wallet'));
-      return;
-    }
   }
+}
+
+export async function sendWalletOverview({ db, tg, chatId }: Pick<CommandContext, 'db' | 'tg' | 'chatId'>) {
+  const { activeWallets, totalAssets, effectiveDefaultId } = await getWalletOverview(db);
+  if (activeWallets.length === 0) {
+    await tg.sendMessage(
+      chatId,
+      'Chưa có ví nào. Hãy tạo ví đầu tiên bằng lệnh:\n/wallet add Tiền mặt | CASH | 0',
+      managementButtons('/wallet', true),
+    );
+    return;
+  }
+  const activeTotal = activeWallets.reduce((sum, w) => sum + w.balance, 0);
+  const archivedDiff = totalAssets - activeTotal;
+  const lines = [
+    'Số dư các ví hiện tại',
+    '',
+    ...activeWallets.map((w) => {
+      const defMark = activeWallets.length > 1 && w.id === effectiveDefaultId ? '*' : '';
+      const negTag = w.balance < 0 ? ' (số dư âm)' : '';
+      return `• ${w.name}${defMark} (${walletTypes[w.type]}): ${formatVnd(w.balance)}${negTag}`;
+    }),
+    '',
+    `Tổng tài sản: ${formatVnd(totalAssets)}` +
+      (archivedDiff !== 0 ? ' (đã gồm ví lưu trữ còn số dư)' : ''),
+  ];
+  await tg.sendMessage(chatId, lines.join('\n'), managementButtons('/wallet'));
 }

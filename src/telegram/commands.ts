@@ -18,7 +18,7 @@ import {
   handleReportCommand,
   handleRestoreCommand,
 } from './commands/transactions';
-import { handleWalletCommand } from './commands/wallets';
+import { handleWalletCommand, sendWalletOverview } from './commands/wallets';
 import { helpPage } from './help';
 import { groupHelp } from './management';
 
@@ -33,46 +33,47 @@ export async function handleSlashCommand(
   const [rawCmd = '', ...rest] = trimmed.split(/\s+/);
   const root = rawCmd.toLowerCase().split('@')[0] ?? '';
   const args = rest.join(' ');
-  const tz = await getTimezone(db);
-  const today = todayInTimezone(tz);
-  const currentMonth = today.slice(0, 7);
-
-  const grouped = root === '/wallet' || root === '/category' || root === '/budget';
-  const budgetMonth = root === '/budget' && args ? parseFlexibleMonth(args, currentMonth) : null;
-  const hasAction = grouped && rest.length > 0 && !budgetMonth;
-  const cmd = hasAction ? root + ' ' + rest[0]!.toLowerCase() : root;
-  const argsText = hasAction ? rest.slice(1).join(' ') : args;
-  const cmdRest = hasAction ? rest.slice(1) : rest;
-
-  const ctx: CommandContext = {
-    db,
-    ai,
-    tg,
-    chatId,
-    cmd,
-    root,
-    rest: cmdRest,
-    argsText,
-    today,
-    currentMonth,
-    budgetMonth,
-  };
-
   try {
-    switch (cmd) {
-      case '/start':
-      case '/help': {
-        const page = helpPage(cmd.slice(1));
-        await tg.sendMessage(chatId, page.text, { inlineKeyboard: page.inlineKeyboard });
-        return;
-      }
+    if (root === '/balance' || (root === '/wallet' && !args)) {
+      await sendWalletOverview({ db, tg, chatId });
+      return;
+    }
+    if (root === '/start' || root === '/help') {
+      const page = helpPage(root.slice(1));
+      await tg.sendMessage(chatId, page.text, { inlineKeyboard: page.inlineKeyboard });
+      return;
+    }
 
+    const tz = await getTimezone(db);
+    const today = todayInTimezone(tz);
+    const currentMonth = today.slice(0, 7);
+
+    const grouped = root === '/wallet' || root === '/category' || root === '/budget';
+    const budgetMonth = root === '/budget' && args ? parseFlexibleMonth(args, currentMonth) : null;
+    const hasAction = grouped && rest.length > 0 && !budgetMonth;
+    const cmd = hasAction ? root + ' ' + rest[0]!.toLowerCase() : root;
+    const argsText = hasAction ? rest.slice(1).join(' ') : args;
+    const cmdRest = hasAction ? rest.slice(1) : rest;
+
+    const ctx: CommandContext = {
+      db,
+      ai,
+      tg,
+      chatId,
+      cmd,
+      root,
+      rest: cmdRest,
+      argsText,
+      today,
+      currentMonth,
+      budgetMonth,
+    };
+
+    switch (cmd) {
       case '/wallet add':
       case '/wallet edit':
       case '/wallet archive':
       case '/wallet default':
-      case '/wallet':
-      case '/balance':
         await handleWalletCommand(ctx);
         return;
 

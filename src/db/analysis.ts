@@ -158,3 +158,14 @@ export async function transactionMetric(db: D1Database, q: TransactionQuery): Pr
   }
   return row;
 }
+
+// Keep the planner catalog small and include archived entries for historical queries.
+export async function loadAnalysisCatalog(db: D1Database) {
+  const [categories, wallets] = await db.batch<{ id: string; name: string; type: string }>([
+    db.prepare('SELECT id, name, type FROM categories ORDER BY sort_order ASC, name ASC'),
+    db.prepare(`SELECT w.id, w.name, w.type FROM wallets w
+      LEFT JOIN settings s ON s.key = 'defaultWalletId'
+      ORDER BY w.is_archived ASC, CASE WHEN w.id = s.value THEN 0 ELSE 1 END, w.name ASC`),
+  ]);
+  return { categories: categories!.results, wallets: wallets!.results };
+}

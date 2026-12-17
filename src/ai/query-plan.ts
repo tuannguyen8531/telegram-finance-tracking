@@ -1,7 +1,6 @@
 import { AI_CONFIG } from '../config';
 import type { DateRange, TransactionListQuery, TransactionQuery } from '../db/analysis';
-import { listCategories } from '../db/categories';
-import { listWallets } from '../db/wallets';
+import { loadAnalysisCatalog } from '../db/analysis';
 import type { DebtDirection, TransactionType } from '../types';
 import { isValidCalendarDate } from '../utils/datetime';
 import { normalizeCategoryNameKey, normalizeVietnamese } from '../utils/format';
@@ -376,13 +375,7 @@ export async function planAgentStep(
   stepNumber = 1,
   session: PlanningSession = {},
 ): Promise<AgentStep | null> {
-  if (!session.catalog) {
-    const [categories, wallets] = await Promise.all([
-      listCategories(db, { includeArchived: true }),
-      listWallets(db, true),
-    ]);
-    session.catalog = { categories, wallets };
-  }
+  session.catalog ??= await loadAnalysisCatalog(db);
   const { categories, wallets } = session.catalog;
   const catalog = {
     categories: categories.map(({ name, type }) => ({ name, type })),

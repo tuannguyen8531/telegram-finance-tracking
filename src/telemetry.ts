@@ -2,7 +2,7 @@
 // Only fixed labels leave the handler. Cloudflare records CPU on the invocation.
 let firstInvocation = true;
 type Task = 'transaction_add' | 'transaction_edit' | 'transaction_confirm' | 'choose_intent'
-  | 'ai_ask' | 'ai_image' | 'ai_voice' | 'csv_import' | 'callback' | 'command'
+  | 'ai_ask' | 'ai_image' | 'ai_voice' | 'csv_import' | 'callback' | 'command' | 'balance'
   | 'cron_daily' | 'cron_evening';
 
 export function logTask(task: Task) {
