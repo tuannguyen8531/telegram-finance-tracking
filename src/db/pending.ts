@@ -90,32 +90,16 @@ export async function findPendingActionByMessageId<T extends { previewMessageId?
   messageId: number,
 ): Promise<{ id: string; actionType: string; payload: T } | null> {
   const now = nowIso();
-  const result = await db
-    .prepare(
-      `SELECT * FROM telegram_pending_actions
-       WHERE chat_id = ? AND action_type = 'CREATE_TRANSACTION' AND expires_at >= ?
-       ORDER BY created_at DESC
-       LIMIT 20`,
-    )
-    .bind(chatId, now)
-    .all<PendingRow>();
-
-  for (const row of result.results ?? []) {
-    try {
-      const parsed = JSON.parse(row.payload_json) as T;
-      if (parsed && parsed.previewMessageId === messageId) {
-        return {
-          id: row.id,
-          actionType: row.action_type,
-          payload: parsed,
-        };
-      }
-    } catch {
-      // Ignore malformed rows
-    }
-  }
-
-  return null;
+  const row = await db.prepare(
+    `SELECT id, action_type, payload_json FROM telegram_pending_actions
+     WHERE chat_id = ? AND action_type = 'CREATE_TRANSACTION' AND expires_at >= ?
+       AND CASE WHEN json_valid(payload_json) THEN
+         json_type(payload_json, '$.previewMessageId') = 'integer'
+         AND json_extract(payload_json, '$.previewMessageId') = ?
+       END
+     ORDER BY created_at DESC LIMIT 1`,
+  ).bind(chatId, now, messageId).first<PendingRow>();
+  return row ? { id: row.id, actionType: row.action_type, payload: JSON.parse(row.payload_json) as T } : null;
 }
 
 // Use the same snapshot for the guarded insert and status update. A concurrent edit

@@ -7,7 +7,7 @@ import {
   type TransactionQuery,
 } from '../db/analysis';
 import { listBudgetsWithUsage } from '../db/budgets';
-import { listDebts } from '../db/debts';
+import { listDebts, openDebtNet } from '../db/debts';
 import { listRecurringRules } from '../db/recurring';
 import { getMonthlyTrend, getPeriodSummary } from '../db/transactions';
 import { listWalletsWithBalances } from '../db/wallets';
@@ -20,7 +20,7 @@ import {
 } from '../utils/format';
 import type { DebtDetail } from '../types';
 import { AI_MODEL, extractAiText } from './model';
-import { planAgentStep, type Plan } from './query-plan';
+import { planAgentStep, type Plan, type PlanningSession } from './query-plan';
 import { moneyInClause } from './vietnamese';
 
 function period({ fromDate, toDate }: DateRange): string {
@@ -120,9 +120,9 @@ async function factsFor(
   today: string,
 ): Promise<string> {
   if (plan.operation === 'BALANCE') {
-    const [wallets, openDebts] = await Promise.all([
+    const [wallets, debtNet] = await Promise.all([
       listWalletsWithBalances(db, true),
-      plan.walletId ? Promise.resolve([]) : listDebts(db, false),
+      plan.walletId ? null : openDebtNet(db),
     ]);
     const selected = wallets.filter((w) =>
       plan.walletId ? w.id === plan.walletId : !w.isArchived || w.balance,
@@ -132,14 +132,8 @@ async function factsFor(
     if (!plan.walletId) {
       const totalAssets = wallets.reduce((n, w) => n + w.balance, 0);
       lines.push(`Tổng tài sản: ${formatVnd(totalAssets)}`);
-      if (openDebts.length > 0) {
-        const totalLent = openDebts
-          .filter((d) => d.direction === 'LENT')
-          .reduce((sum, d) => sum + d.amount, 0);
-        const totalBorrowed = openDebts
-          .filter((d) => d.direction === 'BORROWED')
-          .reduce((sum, d) => sum + d.amount, 0);
-        lines.push(`Thực có sau vay nợ: ${formatVnd(totalAssets + totalLent - totalBorrowed)}`);
+      if (debtNet !== null) {
+        lines.push(`Thực có sau vay nợ: ${formatVnd(totalAssets + debtNet)}`);
       }
     }
     return ['Số dư hiện tại', ...lines].join('\n');
@@ -175,14 +169,13 @@ async function factsFor(
     }
     if (!items.length) return 'Sổ nợ & cho vay\nKhông có khoản vay nợ phù hợp.';
 
-    const openItems = items.filter((d) => d.status === 'OPEN');
-    const totalLent = openItems
-      .filter((d) => d.direction === 'LENT')
-      .reduce((sum, d) => sum + d.amount, 0);
-    const totalBorrowed = openItems
-      .filter((d) => d.direction === 'BORROWED')
-      .reduce((sum, d) => sum + d.amount, 0);
-    const overdueCount = openItems.filter((d) => d.dueDate && d.dueDate < today).length;
+    let totalLent = 0, totalBorrowed = 0, overdueCount = 0;
+    for (const d of items) {
+      if (d.status !== 'OPEN') continue;
+      if (d.direction === 'LENT') totalLent += d.amount;
+      else totalBorrowed += d.amount;
+      if (d.dueDate && d.dueDate < today) overdueCount++;
+    }
 
     const lines = [
       'Sổ nợ & cho vay',
@@ -510,13 +503,14 @@ export async function answerFinanceQuestion(
   question: string,
   today: string,
 ): Promise<string> {
+  const session: PlanningSession = {};
   const factBlocks: string[] = [];
 
   for (let stepIdx = 1; stepIdx <= AI_CONFIG.agentMaxSteps; stepIdx += 1) {
     const priorFacts = factBlocks.length > 0 ? budgetFactBlocks(factBlocks, 4000) : undefined;
     let step;
     try {
-      step = await planAgentStep(db, ai, question, today, priorFacts, stepIdx);
+      step = await planAgentStep(db, ai, question, today, priorFacts, stepIdx, session);
     } catch {
       if (factBlocks.length > 0) break;
       return 'Hiện chưa thể phân tích câu hỏi này bằng AI. Bạn có thể dùng /month, /day hoặc /budget để xem số liệu trực tiếp.';

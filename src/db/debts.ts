@@ -116,6 +116,12 @@ export async function createDebt(db: D1Database, input: CreateDebtInput): Promis
   };
 }
 
+// NULL means no open debts. A zero net still represents outstanding loans.
+export function openDebtNet(db: D1Database) {
+  return db.prepare(`SELECT SUM(CASE WHEN direction = 'LENT' THEN amount ELSE -amount END) AS net
+    FROM debts WHERE status = 'OPEN'`).first<number>('net');
+}
+
 export async function listDebts(
   db: D1Database,
   includeSettled = false,

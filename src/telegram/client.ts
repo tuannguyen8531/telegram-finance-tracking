@@ -55,10 +55,24 @@ export function codeEntities(text: string) {
   const id = /(?:^| \| )Mã(?: giao dịch)?: ([a-zA-Z0-9_-]+)$/gm;
   const listId = /^(?:• |\d+\. )([a-f0-9]{8}|(?:rec|debt)-[a-zA-Z0-9_-]+)(?= \| )/gm;
   for (const pattern of [command, amount, id, listId]) {
+    if (pattern === command && !text.includes('/')) continue;
+    if (pattern === amount && !text.includes(' đ')) continue;
+    if (pattern === id && !text.includes('Mã')) continue;
+    if (pattern === listId && !text.includes(' | ')) continue;
+    // matchAll produces disjoint matches. Only earlier patterns can overlap.
+    const previousCount = entities.length;
     for (const match of text.matchAll(pattern)) {
       const value = match[1] ?? match[0];
       const offset = match.index + match[0].indexOf(value);
-      if (entities.some(e => offset < e.offset + e.length && offset + value.length > e.offset)) continue;
+      let overlap = false;
+      for (let i = 0; i < previousCount; i++) {
+        const e = entities[i]!;
+        if (offset < e.offset + e.length && offset + value.length > e.offset) {
+          overlap = true;
+          break;
+        }
+      }
+      if (overlap) continue;
       entities.push({ type: 'code', offset, length: value.length });
     }
   }

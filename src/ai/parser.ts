@@ -25,16 +25,21 @@ interface RawAiResult {
   note?: string;
 }
 
+// Preserve exact > contains > contained priority while folding each name once.
+function matchName<T extends { name: string }>(items: T[], target: string, fallback?: string) {
+  let contains: T | undefined, contained: T | undefined, other: T | undefined;
+  for (const item of items) {
+    const name = normalizeVietnamese(item.name);
+    if (target && name === target) return item;
+    if (target && name.includes(target)) contains ??= item;
+    if (target && target.includes(name)) contained ??= item;
+    if (fallback && name.includes(fallback)) other ??= item;
+  }
+  return contains ?? contained ?? other ?? null;
+}
+
 function matchWallet(wallets: Wallet[], hint?: string): Wallet | null {
-  if (!hint) return null;
-  const target = normalizeVietnamese(hint);
-  if (!target) return null;
-  return (
-    wallets.find((w) => normalizeVietnamese(w.name) === target) ??
-    wallets.find((w) => normalizeVietnamese(w.name).includes(target)) ??
-    wallets.find((w) => target.includes(normalizeVietnamese(w.name))) ??
-    null
-  );
+  return hint ? matchName(wallets, normalizeVietnamese(hint)) : null;
 }
 
 function matchCategory(
@@ -42,21 +47,9 @@ function matchCategory(
   type: 'INCOME' | 'EXPENSE',
   hint?: string,
 ): Category | null {
-  const pool = categories.filter((c) => c.type === type);
-  if (pool.length === 0) return null;
-  if (hint) {
-    const target = normalizeVietnamese(hint);
-    const exact =
-      pool.find((c) => normalizeVietnamese(c.name) === target) ??
-      pool.find((c) => normalizeVietnamese(c.name).includes(target)) ??
-      pool.find((c) => target.includes(normalizeVietnamese(c.name)));
-    if (exact) return exact;
-  }
-  return (
-    pool.find((c) => normalizeVietnamese(c.name).includes(FALLBACK_CATEGORY_KEYWORD)) ??
-    pool[pool.length - 1] ??
-    null
-  );
+  const pool = categories.filter(c => c.type === type);
+  return matchName(pool, hint ? normalizeVietnamese(hint) : '', FALLBACK_CATEGORY_KEYWORD)
+    ?? pool.at(-1) ?? null;
 }
 
 function extractRawItems(raw: string): RawAiResult[] {
@@ -110,10 +103,12 @@ export function fallbackParseTransaction(
   today: string,
 ): ParsedTransactionDraft | null {
   const tokens = text.trim().split(/\s+/);
-  const { price } = moneyInClause(text);
-  const date = transactionDate(text, today);
-  if (!price || date === null) return null;
-  if (FALLBACK_BLOCKED_PHRASES.test(normalizeVietnamese(text))) return null;
+  const norm = normalizeVietnamese(text);
+  const { price } = moneyInClause(text, norm, tokens);
+  if (!price) return null;
+  const date = transactionDate(text, today, norm);
+  if (date === null) return null;
+  if (FALLBACK_BLOCKED_PHRASES.test(norm)) return null;
   const { amount, index, length } = price;
 
   const defaultWallet = wallets[0];
@@ -121,18 +116,14 @@ export function fallbackParseTransaction(
     return null;
   }
 
-  const norm = normalizeVietnamese(text);
+  const mentionedWallets = wallets.filter((w) => norm.includes(normalizeVietnamese(w.name)));
   let type: TransactionType = 'EXPENSE';
   if (text.trim().startsWith('+') || INCOME_KEYWORDS_PATTERN.test(norm)) {
     type = 'INCOME';
-  } else if (TRANSFER_KEYWORDS_PATTERN.test(norm)) {
-    const mentioned = wallets.filter((w) => norm.includes(normalizeVietnamese(w.name)));
-    if (mentioned.length >= 2) {
-      type = 'TRANSFER';
-    }
+  } else if (TRANSFER_KEYWORDS_PATTERN.test(norm) && mentionedWallets.length >= 2) {
+    type = 'TRANSFER';
   }
 
-  const mentionedWallets = wallets.filter((w) => norm.includes(normalizeVietnamese(w.name)));
   const sourceWallet = mentionedWallets[0] ?? defaultWallet;
   const destWallet =
     type === 'TRANSFER'

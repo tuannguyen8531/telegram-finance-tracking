@@ -1,3 +1,4 @@
+import { logTask } from '../telemetry';
 import { detectIntent } from '../ai/intent';
 import { applyDraftEdit, parseTransactionMessages } from '../ai/parser';
 import { listCategories } from '../db/categories';
@@ -31,6 +32,10 @@ export async function routeText(
     ? await findPendingActionByMessageId<PendingBatchTransactions>(env.DB, chatId, repliedToId)
     : null;
   const intent = mode === 'auto' && !pending ? await detectIntent(env.AI, text) : mode;
+  if (pending) logTask('transaction_edit');
+  else if (intent === 'ask') logTask('ai_ask');
+  else if (intent === 'unknown') logTask('choose_intent');
+  else logTask('transaction_add');
   if (intent === 'ask') {
     await handleSlashCommand(env.DB, env.AI, tg, chatId, '/ask ' + text);
     return;
@@ -89,7 +94,8 @@ export async function routeText(
       previewMessageId: repliedToId,
     };
 
-    if (formatBatchDraftPreview(nextPayload.drafts).length > 4000) {
+    const updatedPreview = formatBatchDraftPreview(nextPayload.drafts);
+    if (updatedPreview.length > 4000) {
       await tg.sendMessage(chatId, 'Nội dung quá dài. Bản nháp vẫn giữ nguyên.');
       return;
     }
@@ -97,7 +103,7 @@ export async function routeText(
       await tg.sendMessage(chatId, await draftStatus(env.DB, pending.id, chatId));
       return;
     }
-    await tg.editMessageText(chatId, repliedToId, formatBatchDraftPreview(nextPayload.drafts), {
+    await tg.editMessageText(chatId, repliedToId, updatedPreview, {
       inlineKeyboard: buildPreviewKeyboard(pending.id, nextPayload.drafts),
     });
     await tg.sendMessage(chatId, 'Đã cập nhật bản nháp giao dịch ở trên.');

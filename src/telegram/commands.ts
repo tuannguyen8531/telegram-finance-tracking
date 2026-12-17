@@ -2,7 +2,6 @@ import { answerFinanceQuestion } from '../ai/analyst';
 import { getTimezone } from '../db/settings';
 import { AppError } from '../errors';
 import {
-  currentMonthInTimezone,
   parseFlexibleMonth,
   todayInTimezone,
 } from '../utils/datetime';
@@ -36,7 +35,7 @@ export async function handleSlashCommand(
   const args = rest.join(' ');
   const tz = await getTimezone(db);
   const today = todayInTimezone(tz);
-  const currentMonth = currentMonthInTimezone(tz);
+  const currentMonth = today.slice(0, 7);
 
   const grouped = root === '/wallet' || root === '/category' || root === '/budget';
   const budgetMonth = root === '/budget' && args ? parseFlexibleMonth(args, currentMonth) : null;

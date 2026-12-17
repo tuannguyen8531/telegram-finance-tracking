@@ -22,8 +22,8 @@ export function calendarPrompt(today: string, timezone: string = DEFAULT_TIMEZON
 }
 
 // undefined means no date supplied. null means the user must clarify the date.
-export function transactionDate(text: string, today: string): string | null | undefined {
-  const s = normalizeVietnamese(text).replace(/\s+/g, ' ');
+export function transactionDate(text: string, today: string, normalized = normalizeVietnamese(text)): string | null | undefined {
+  const s = normalized.replace(/\s+/g, ' ');
   const iso = s.match(/\b\d{4}-\d{2}-\d{2}\b/);
   const dmy = s.match(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/);
   const week = s.match(/\b(thu (hai|ba|tu|nam|sau|bay|[2-7])|chu nhat|cn) tuan (truoc|nay)\b/);
@@ -57,10 +57,8 @@ export function splitClauses(text: string): string[] {
 }
 
 // Keep positions in the original token array so the note retains quantities and lengths.
-export function moneyInClause(text: string) {
-  const tokens = text.trim().split(/\s+/);
+export function moneyInClause(text: string, norm = normalizeVietnamese(text), tokens = text.trim().split(/\s+/)) {
   const candidates: { amount: number; index: number; length: number; metres: boolean; explicit: boolean }[] = [];
-  const norm = normalizeVietnamese(text);
   const measurement = /\b(day dien|day cap|day thung|vai|ong nuoc|chieu dai|dai|met)\b/.test(norm);
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i]!;

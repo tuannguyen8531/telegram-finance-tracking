@@ -1,3 +1,4 @@
+import { logTask } from './telemetry';
 import { Hono } from 'hono';
 import { runDailyCron, runEveningCron } from './cron';
 import { verifySchemaVersion } from './db/settings';
@@ -64,6 +65,7 @@ export default {
     env: AppEnv,
     ctx: ExecutionContext,
   ): Promise<void> {
+    logTask(controller.cron === '0 15 * * *' ? 'cron_evening' : 'cron_daily');
     const runner =
       controller.cron === '0 15 * * *' ? runEveningCron(env) : runDailyCron(env);
     ctx.waitUntil(

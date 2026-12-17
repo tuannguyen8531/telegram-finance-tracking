@@ -363,6 +363,10 @@ function validateAgentStep(
   return { kind: 'plans', plans: [single], continue: input.continue === true };
 }
 
+export interface PlanningSession {
+  catalog?: Catalog;
+}
+
 export async function planAgentStep(
   db: D1Database,
   ai: Ai,
@@ -370,11 +374,16 @@ export async function planAgentStep(
   today: string,
   priorFacts?: string,
   stepNumber = 1,
+  session: PlanningSession = {},
 ): Promise<AgentStep | null> {
-  const [categories, wallets] = await Promise.all([
-    listCategories(db, { includeArchived: true }),
-    listWallets(db, true),
-  ]);
+  if (!session.catalog) {
+    const [categories, wallets] = await Promise.all([
+      listCategories(db, { includeArchived: true }),
+      listWallets(db, true),
+    ]);
+    session.catalog = { categories, wallets };
+  }
+  const { categories, wallets } = session.catalog;
   const catalog = {
     categories: categories.map(({ name, type }) => ({ name, type })),
     wallets: wallets.map((w) => w.name),

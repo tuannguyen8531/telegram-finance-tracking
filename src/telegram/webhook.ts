@@ -1,3 +1,4 @@
+import { logTask } from '../telemetry';
 import { tryMarkUpdateProcessed } from '../db/pending';
 import type { AppEnv } from '../types';
 import { handleCallbackQuery } from './callbacks';
@@ -69,6 +70,10 @@ async function processRegisteredUpdate(
   tg: TelegramClient,
 ): Promise<void> {
   if (update.callback_query) {
+    const data = update.callback_query.data;
+    if (!data?.startsWith('intent:')) {
+      logTask(data?.startsWith('confirm:') ? 'transaction_confirm' : 'callback');
+    }
     await handleCallbackQuery(env, ctx, tg, update.callback_query);
     return;
   }
@@ -96,16 +101,19 @@ async function processRegisteredUpdate(
   const chatId = String(message.chat.id);
 
   if (hasVoice && voiceMedia) {
+    logTask('ai_voice');
     await handleVoiceMessage(env, ctx, tg, chatId, voiceMedia);
     return;
   }
 
   if (hasCsvDocument && message.document) {
+    logTask('csv_import');
     await handleCsvDocument(env, ctx, tg, chatId, message.document);
     return;
   }
 
   if (hasPhoto || hasImageDocument) {
+    logTask('ai_image');
     await handleImageMessage(env, ctx, tg, chatId, message, hasPhoto);
     return;
   }
@@ -123,6 +131,7 @@ async function processRegisteredUpdate(
   }
   const command = text.startsWith('/') ? text : managementReply(message.reply_to_message, env.TELEGRAM_BOT_TOKEN, text);
   if (command) {
+    logTask(/^\/ask(?:@\w+)?(?=\s|$)/i.test(command) ? 'ai_ask' : 'command');
     await handleSlashCommand(env.DB, env.AI, tg, chatId, command);
     return;
   }

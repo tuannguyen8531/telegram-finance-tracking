@@ -1,9 +1,10 @@
+import { openDebtNet } from '../src/db/debts';
 import { transactionMetric } from '../src/db/analysis';
 import { createRecurringRule, processDueRecurringRules } from '../src/db/recurring';
 import { expect, it } from 'vitest';
 import { getPlatformProxy, unstable_splitSqlQuery } from 'wrangler';
 import { createTransactionsBatch, listTransactionPage } from '../src/db/transactions';
-import { createPendingAction, getPendingAction, pendingConfirmation, takeIntentChoice, updatePendingAction } from '../src/db/pending';
+import { createPendingAction, findPendingActionByMessageId, getPendingAction, pendingConfirmation, takeIntentChoice, updatePendingAction } from '../src/db/pending';
 import { createWallet } from '../src/db/wallets';
 import { listCategories } from '../src/db/categories';
 import { migrationScripts } from './helpers/mock-d1';
@@ -21,6 +22,24 @@ it('local D1 migrates, rolls back a failed batch and imports 100 rows once', asy
     const wallet = await createWallet(db, {
       name: 'Test', type: 'CASH', openingBalance: 0, openedOn: date,
     });
+    expect(await openDebtNet(db)).toBeNull();
+    const debt = (id: string, direction: string, status = 'OPEN') => db.prepare(
+      `INSERT INTO debts(id, direction, person, amount, wallet_id, status, created_at, updated_at)
+       VALUES (?, ?, 'Test', 10000, ?, ?, ?, ?)`,
+    ).bind(id, direction, wallet.id, status, date, date).run();
+    await debt('1', 'BORROWED');
+    await debt('2', 'LENT', 'SETTLED');
+    expect(await openDebtNet(db)).toBe(-10000);
+    await debt('3', 'LENT');
+    expect(await openDebtNet(db)).toBe(0);
+
+    const draft = await createPendingAction(db, '42', 'CREATE_TRANSACTION', { previewMessageId: 7 });
+    await db.batch(Array.from({ length: 22 }, (_, i) => db.prepare(
+      `INSERT INTO telegram_pending_actions VALUES (?, '42', 'CREATE_TRANSACTION', ?, '2099', '2098')`,
+    ).bind('extra-' + i, i ? JSON.stringify({ previewMessageId: 100 + i }) : 'malformed')));
+    expect((await findPendingActionByMessageId(db, '42', 7))?.id).toBe(draft);
+    expect(await findPendingActionByMessageId(db, '43', 7)).toBeNull();
+    expect(await findPendingActionByMessageId(db, '42', 99)).toBeNull();
     const category = (await listCategories(db, { type: 'EXPENSE' }))[0]!;
     const inputs = Array.from({ length: 100 }, (_, i) => ({
       date, type: 'EXPENSE' as const, id: 'test-' + i, amount: 10,
