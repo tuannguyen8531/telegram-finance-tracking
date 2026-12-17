@@ -19,7 +19,7 @@ export const INTENT_ASK_PATTERNS: readonly RegExp[] = [
   /\b(khong|chua|ko|khong vay|khong a|khong nao|khong nhi|roi nhi|vay nhi)[.!]*$/,
   /^(so du|tong chi|tong thu|tong tai san|tinh hinh chi tieu)( |$)/,
   /\b(khoan chi|khoan thu|giao dich|chi tieu|danh muc)\b.*\b(lon nhat|nho nhat|nhieu nhat|it nhat|trung binh)\b/,
-  /\b(so no|ai dang no|ai no|no ai|dang no ai|qua han|khoan dinh ky|top \d+)\b/,
+  /\b(so no|ai dang no|ai no|no ai|dang no ai|no qua han|co khoan[^.!?\n]*qua han|cac khoan dinh ky|danh sach[^.!?\n]*dinh ky|top \d+)\b/,
 ];
 
 /** Patterns indicating a plan, balance mention, or non-committed expense (not a new transaction). */

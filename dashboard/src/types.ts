@@ -176,6 +176,8 @@ export interface CategoriesData {
 export interface DebtsData {
   ok: true;
   today: string;
+  timezone: string;
+  wallets: WalletsData;
   summary: DebtsSummary;
   items: DebtItem[];
 }

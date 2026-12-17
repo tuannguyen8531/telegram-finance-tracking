@@ -709,8 +709,9 @@ export async function handleDebts(c: DashboardContext) {
     const includeSettledParam = c.req.query('includeSettled')?.trim().toLowerCase();
     const includeSettled = includeSettledParam === '1' || includeSettledParam === 'true';
 
-    const [tz, items] = await Promise.all([
+    const [tz, wallets, items] = await Promise.all([
       getTimezone(db),
+      loadWallets(db),
       listDebts(db, includeSettled),
     ]);
     const today = todayInTimezone(tz);
@@ -718,6 +719,8 @@ export async function handleDebts(c: DashboardContext) {
     const body: DashboardDebtsResponse = {
       ok: true,
       today,
+      timezone: tz,
+      wallets,
       summary: summarizeDebts(items, today),
       items: items.map(mapDebt),
     };

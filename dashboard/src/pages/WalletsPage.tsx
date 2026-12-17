@@ -12,7 +12,7 @@ import {
   Star,
   Wallet,
 } from 'lucide-react';
-import { formatDateVi, formatVnd, WALLET_TYPE_LABELS } from '../format';
+import { formatDateVi, formatIsoDateVi, formatVnd, WALLET_TYPE_LABELS } from '../format';
 import type { DebtDirection, DebtStatus, DebtsData, WalletsData, WalletType } from '../types';
 
 interface WalletsPageProps {
@@ -74,6 +74,7 @@ export function WalletsPage({
     overdueCount: 0,
   };
   const effectiveToday = debts?.today || today;
+  const effectiveTimezone = debts?.timezone;
   const settledDebtCount = debtItems.filter((d) => d.status === 'SETTLED').length;
   const filteredDebts = debtItems.filter((d) => {
     if (debtStatusFilter !== 'ALL' && d.status !== debtStatusFilter) return false;
@@ -589,8 +590,10 @@ export function WalletsPage({
                   ? 'var(--income-soft)'
                   : 'var(--expense-soft)';
 
-              const createdDate = debt.createdAt.slice(0, 10);
-              const settledDate = debt.settledAt ? debt.settledAt.slice(0, 10) : '';
+              const createdDateText = formatIsoDateVi(debt.createdAt, effectiveTimezone);
+              const settledDateText = debt.settledAt
+                ? formatIsoDateVi(debt.settledAt, effectiveTimezone)
+                : '';
 
               return (
                 <div
@@ -665,9 +668,9 @@ export function WalletsPage({
                       {[
                         debt.note || null,
                         debt.walletName,
-                        `Tạo ${formatDateVi(createdDate)}`,
+                        `Tạo ${createdDateText}`,
                         debt.dueDate ? `Hạn ${formatDateVi(debt.dueDate)}` : null,
-                        isSettled && settledDate ? `Tất toán ${formatDateVi(settledDate)}` : null,
+                        isSettled && settledDateText ? `Tất toán ${settledDateText}` : null,
                       ]
                         .filter(Boolean)
                         .join(' · ')}

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { answerFinanceQuestion } from '../src/ai/analyst';
+import { answerFinanceQuestion, budgetFactBlocks, hasInventedNumbers } from '../src/ai/analyst';
 import { createTestDb, type MockD1Database } from './helpers/mock-d1';
 import { listCategories } from '../src/db/categories';
 import { createDebt } from '../src/db/debts';
@@ -264,13 +264,55 @@ it('supports parallel multi-tool steps and multi-turn agent reasoning with hard 
   expect(run).toHaveBeenCalledTimes(3);
   run.mockReset();
 
-  // Rejects done on step 1 (before querying DB), oversized LIST limit, and > 3 parallel steps
+  // Rejects done on step 1 (before querying DB), oversized LIST limit, future TREND, and > 3 parallel steps
   for (const invalid of [
     { done: true, answer: 'Bịa số 999.000 đ' },
     { operation: 'LIST', ...year, limit: 99 },
     { operation: 'TREND', months: 3, toMonth: '2027-01' },
     { steps: [{ operation: 'BALANCE' }, { operation: 'DEBT' }, { operation: 'RECURRING' }, { operation: 'TREND' }] },
   ]) {
-    expect(await ask(invalid)).toContain('Chưa xác định');
+    run.mockReset();
+    run.mockResolvedValueOnce({ response: JSON.stringify(invalid) });
+    const res = await answerFinanceQuestion(db, { run } as unknown as Ai, 'Kiểm tra plan lỗi', today);
+    expect(res).toContain('Chưa xác định');
+    expect(run).toHaveBeenCalledTimes(1);
   }
+});
+
+it('matches debt person exactly before folded/word match and asks when ambiguous', async () => {
+  const wallets = await db.prepare('SELECT id FROM wallets ORDER BY name').all<{ id: string }>();
+  const walletId = wallets.results[0]!.id;
+
+  await createDebt(db, { direction: 'LENT', person: 'An', amount: 100_000, walletId });
+  await createDebt(db, { direction: 'LENT', person: 'Lan', amount: 200_000, walletId });
+  await createDebt(db, { direction: 'LENT', person: 'Anh', amount: 300_000, walletId });
+
+  const exactAn = await ask({ operation: 'DEBT', person: 'An' }, 'An nợ tôi bao nhiêu?');
+  expect(exactAn).toContain('Đang cho vay: 100.000 đ');
+  expect(exactAn).not.toContain('600.000 đ');
+  expect(exactAn).not.toContain('Lan');
+  expect(exactAn).not.toContain('Anh');
+
+  await createDebt(db, { direction: 'LENT', person: 'Nguyễn Minh', amount: 150_000, walletId });
+  await createDebt(db, { direction: 'LENT', person: 'Trần Minh', amount: 250_000, walletId });
+  const ambiguous = await ask({ operation: 'DEBT', person: 'Minh' }, 'Minh nợ tôi bao nhiêu?');
+  expect(ambiguous).toContain('Có nhiều người khớp tên');
+  expect(ambiguous).toContain('Nguyễn Minh');
+  expect(ambiguous).toContain('Trần Minh');
+});
+
+it('rejects rescaled or sign-flipped numbers in hasInventedNumbers and preserves trailing fact blocks', () => {
+  const source = 'Chi tiêu: 150.000 đ\n01/12/2026 đến 13/12/2026';
+  expect(hasInventedNumbers('Tháng 12/2026 bạn chi 150.000 đ.', source)).toBe(false);
+  expect(hasInventedNumbers('Bạn chi 150.000.000 đ.', source)).toBe(true);
+  expect(hasInventedNumbers('Bạn chi -150.000 đ.', source)).toBe(true);
+  expect(hasInventedNumbers('Bạn chi −150.000 đ.', source)).toBe(true);
+
+  const longListA = 'Danh sách A\n' + Array.from({ length: 80 }, (_, i) => `Dòng A ${i}: 50.000 đ`).join('\n');
+  const longListB = 'Danh sách B\n' + Array.from({ length: 80 }, (_, i) => `Dòng B ${i}: 60.000 đ`).join('\n');
+  const balanceBlock = 'Số dư hiện tại\nVCB: 1.680.000 đ\nTổng tài sản: 2.000.000 đ';
+  const budgeted = budgetFactBlocks([longListA, longListB, balanceBlock], 1000);
+  expect(budgeted.length).toBeLessThanOrEqual(1050);
+  expect(budgeted).toContain('Số dư hiện tại');
+  expect(budgeted).toContain('Tổng tài sản: 2.000.000 đ');
 });

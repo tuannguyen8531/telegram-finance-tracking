@@ -242,7 +242,18 @@ export function App() {
     void apiGet<DebtsData>('/api/debts?includeSettled=1', controller.signal)
       .then((res) => {
         if (controller.signal.aborted) return;
-        if (res.ok) setDebts(res.data);
+        if (res.ok) {
+          setDebts(res.data);
+          setOverview((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  totalAssets: res.data.wallets.totalAssets,
+                  wallets: res.data.wallets,
+                }
+              : prev,
+          );
+        }
         else if (res.kind === 'expired' || res.kind === 'forbidden' || res.kind === 'unconfigured') {
           setAuthError(res.kind);
         } else {
@@ -619,7 +630,7 @@ export function App() {
 
               {activeTab === 'wallets' && (
                 <WalletsPage
-                  wallets={wallets}
+                  wallets={debts?.wallets ?? wallets}
                   debts={debts}
                   debtsLoading={debtsLoading}
                   today={currentLedgerToday}

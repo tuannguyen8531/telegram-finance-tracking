@@ -39,6 +39,25 @@ export function formatDateVi(yyyyMmDd: string): string {
   return `${day}/${month}/${year}`;
 }
 
+export function formatIsoDateVi(
+  iso: string,
+  timeZone: string = DEFAULT_TIMEZONE,
+): string {
+  if (!iso) return '';
+  try {
+    const parsed = new Date(iso);
+    if (Number.isNaN(parsed.getTime())) return formatDateVi(iso.slice(0, 10));
+    return new Intl.DateTimeFormat('vi-VN', {
+      timeZone,
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+    }).format(parsed);
+  } catch {
+    return formatDateVi(iso.slice(0, 10));
+  }
+}
+
 const LUNAR_CAN = ['Giáp', 'Ất', 'Bính', 'Đinh', 'Mậu', 'Kỷ', 'Canh', 'Tân', 'Nhâm', 'Quý'] as const;
 const LUNAR_CHI = ['Tý', 'Sửu', 'Dần', 'Mão', 'Thìn', 'Tỵ', 'Ngọ', 'Mùi', 'Thân', 'Dậu', 'Tuất', 'Hợi'] as const;
 
@@ -72,7 +91,7 @@ export function formatLunarDateVi(
   }
 }
 
-export function openNativePicker(input: HTMLInputElement): void {
+export function openNativePicker(input: { showPicker?: () => void }): void {
   try {
     input.showPicker?.();
   } catch {

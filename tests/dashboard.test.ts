@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearJwksCache } from '../dashboard/api/auth';
 import { sanitizeCsvCell } from '../dashboard/api/csv';
+import { formatIsoDateVi } from '../dashboard/src/format';
 import { createDashboardApp } from '../dashboard/api/index';
 import { classifyBudgetUiStatus } from '../dashboard/api/routes';
 import type {
@@ -828,6 +829,9 @@ describe('Dashboard Worker Access & Local D1', () => {
     expect(openRes.status).toBe(200);
     const openBody = (await openRes.json()) as DashboardDebtsResponse;
     expect(openBody.items).toHaveLength(2);
+    expect(openBody.timezone).toBe('Asia/Ho_Chi_Minh');
+    expect(openBody.wallets.totalAssets).toBe(10_300_000);
+    expect(formatIsoDateVi('2026-12-16T17:30:00.000Z', 'Asia/Ho_Chi_Minh')).toBe('17/12/2026');
     expect(openBody.summary).toEqual({
       totalLent: 1_500_000,
       totalBorrowed: 500_000,

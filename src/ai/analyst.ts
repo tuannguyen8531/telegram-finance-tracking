@@ -12,7 +12,13 @@ import { listRecurringRules } from '../db/recurring';
 import { getMonthlyTrend, getPeriodSummary } from '../db/transactions';
 import { listWalletsWithBalances } from '../db/wallets';
 import { formatDisplayDate, formatDisplayMonth } from '../utils/datetime';
-import { formatVnd, normalizeVietnamese, transactionTypes } from '../utils/format';
+import {
+  formatVnd,
+  normalizeCategoryNameKey,
+  normalizeVietnamese,
+  transactionTypes,
+} from '../utils/format';
+import type { DebtDetail } from '../types';
 import { AI_MODEL, extractAiText } from './model';
 import { planAgentStep, type Plan } from './query-plan';
 import { moneyInClause } from './vietnamese';
@@ -161,8 +167,11 @@ async function factsFor(
       items = items.filter((d) => d.direction === plan.direction);
     }
     if (plan.person) {
-      const target = normalizeVietnamese(plan.person);
-      items = items.filter((d) => normalizeVietnamese(d.person).includes(target));
+      const { matched, ambiguousNames } = filterDebtsByPerson(items, plan.person);
+      if (ambiguousNames && ambiguousNames.length > 1) {
+        return `Sổ nợ & cho vay\nCó nhiều người khớp tên “${plan.person}”: ${ambiguousNames.join(', ')}. Vui lòng nêu rõ họ tên để tra cứu chính xác.`;
+      }
+      items = matched;
     }
     if (!items.length) return 'Sổ nợ & cho vay\nKhông có khoản vay nợ phù hợp.';
 
@@ -337,10 +346,162 @@ async function factsFor(
   return lines.join('\n');
 }
 
-function hasInventedNumbers(reply: string, allowedSource: string): boolean {
-  const allowed = new Set(allowedSource.match(/\d+/g) ?? []);
-  const replyNums = reply.match(/\d+/g) ?? [];
-  return replyNums.some((n) => !allowed.has(n));
+function filterDebtsByPerson(
+  items: DebtDetail[],
+  personQuery: string,
+): { matched: DebtDetail[]; ambiguousNames?: string[] } {
+  const exactKey = normalizeCategoryNameKey(personQuery);
+  const exactMatches = items.filter((d) => normalizeCategoryNameKey(d.person) === exactKey);
+  if (exactMatches.length > 0) {
+    return { matched: exactMatches };
+  }
+
+  const foldedQuery = normalizeVietnamese(personQuery);
+  if (!foldedQuery) return { matched: [] };
+
+  const foldedExact = items.filter((d) => normalizeVietnamese(d.person) === foldedQuery);
+  if (foldedExact.length > 0) {
+    const distinctNames = Array.from(
+      new Map(foldedExact.map((d) => [normalizeCategoryNameKey(d.person), d.person])).values(),
+    );
+    if (distinctNames.length === 1) return { matched: foldedExact };
+    return { matched: [], ambiguousNames: distinctNames };
+  }
+
+  const queryWords = foldedQuery.split(/\s+/).filter(Boolean);
+  const wordMatches = items.filter((d) => {
+    const personWords = normalizeVietnamese(d.person).split(/\s+/).filter(Boolean);
+    if (queryWords.length === 1) {
+      return personWords.includes(queryWords[0]!);
+    }
+    for (let i = 0; i <= personWords.length - queryWords.length; i += 1) {
+      if (queryWords.every((w, j) => personWords[i + j] === w)) return true;
+    }
+    return false;
+  });
+
+  if (wordMatches.length === 0) return { matched: [] };
+  const distinctNames = Array.from(
+    new Map(wordMatches.map((d) => [normalizeCategoryNameKey(d.person), d.person])).values(),
+  );
+  if (distinctNames.length === 1) return { matched: wordMatches };
+  return { matched: [], ambiguousNames: distinctNames };
+}
+
+export function budgetFactBlocks(blocks: string[], maxChars = 4000): string {
+  const joined = blocks.join('\n\n');
+  if (joined.length <= maxChars || blocks.length === 0) return joined;
+
+  const separatorBudget = (blocks.length - 1) * 2;
+  const available = Math.max(blocks.length * 40, maxChars - separatorBudget);
+  const budgets = new Array<number>(blocks.length).fill(0);
+  const remainingIndices = new Set(blocks.map((_, i) => i));
+  let remainingBudget = available;
+
+  while (remainingIndices.size > 0) {
+    const share = Math.floor(remainingBudget / remainingIndices.size);
+    let progressed = false;
+    for (const idx of Array.from(remainingIndices)) {
+      const len = blocks[idx]!.length;
+      if (len <= share) {
+        budgets[idx] = len;
+        remainingBudget -= len;
+        remainingIndices.delete(idx);
+        progressed = true;
+      }
+    }
+    if (!progressed) {
+      const evenShare = Math.max(40, Math.floor(remainingBudget / remainingIndices.size));
+      for (const idx of remainingIndices) {
+        budgets[idx] = evenShare;
+      }
+      break;
+    }
+  }
+
+  return blocks
+    .map((block, idx) => {
+      const limit = budgets[idx]!;
+      if (block.length <= limit) return block;
+      const suffix = '\n...(đã rút gọn)';
+      const bodyLimit = Math.max(20, limit - suffix.length);
+      const lines = block.split('\n');
+      const kept: string[] = [];
+      let used = 0;
+      for (const line of lines) {
+        const nextLen = used + (kept.length > 0 ? 1 : 0) + line.length;
+        if (nextLen > bodyLimit) break;
+        kept.push(line);
+        used = nextLen;
+      }
+      if (kept.length === 0) {
+        return block.slice(0, bodyLimit) + suffix;
+      }
+      return kept.join('\n') + suffix;
+    })
+    .join('\n\n');
+}
+
+function normalizeNumberToken(raw: string): string {
+  return raw.replace(/−/g, '-').replace(/^-\s+/, '-');
+}
+
+function addAllowedNumberForms(set: Set<string>, token: string): void {
+  const norm = normalizeNumberToken(token);
+  set.add(norm);
+
+  // Date forms like 01/12/2026 or 12/2026 allow referencing month/year/day parts
+  if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(norm)) {
+    const [d, m, y] = norm.split('/');
+    set.add(`${m}/${y}`);
+    set.add(y!);
+    set.add(String(Number(m)));
+    set.add(String(Number(d)));
+    set.add(m!);
+    set.add(d!);
+    return;
+  }
+  if (/^\d{1,2}\/\d{4}$/.test(norm)) {
+    const [m, y] = norm.split('/');
+    set.add(y!);
+    set.add(String(Number(m)));
+    set.add(m!);
+    return;
+  }
+
+  // Vietnamese thousands-grouped integers: e.g. 150.000 or -150.000
+  if (/^-?\d{1,3}(?:\.\d{3})+$/.test(norm)) {
+    set.add(norm.replace(/\./g, ''));
+    return;
+  }
+
+  // Plain integer >= 1000: also allow dot-grouped form with the same sign
+  if (/^-?\d{4,}$/.test(norm)) {
+    const neg = norm.startsWith('-');
+    const digits = neg ? norm.slice(1) : norm;
+    const grouped = digits.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    set.add(neg ? `-${grouped}` : grouped);
+    return;
+  }
+
+  // Decimal numbers (e.g. 43.7 or 43,7): allow either dot or comma decimal separator
+  if (/^-?\d+[.,]\d{1,2}$/.test(norm)) {
+    set.add(norm.replace(',', '.'));
+    set.add(norm.replace('.', ','));
+  }
+}
+
+export function hasInventedNumbers(reply: string, allowedSource: string): boolean {
+  const tokenRegex = /(?:[-−]\s*)?\d+(?:[.,/:-]\d+)*/g;
+  const allowed = new Set<string>();
+  for (const match of allowedSource.match(tokenRegex) ?? []) {
+    addAllowedNumberForms(allowed, match);
+  }
+  const replyTokens = reply.match(tokenRegex) ?? [];
+  return replyTokens.some((tok) => {
+    const norm = normalizeNumberToken(tok);
+    return !allowed.has(norm);
+  });
 }
 
 export async function answerFinanceQuestion(
@@ -352,7 +513,7 @@ export async function answerFinanceQuestion(
   const factBlocks: string[] = [];
 
   for (let stepIdx = 1; stepIdx <= AI_CONFIG.agentMaxSteps; stepIdx += 1) {
-    const priorFacts = factBlocks.length > 0 ? factBlocks.join('\n\n') : undefined;
+    const priorFacts = factBlocks.length > 0 ? budgetFactBlocks(factBlocks, 4000) : undefined;
     let step;
     try {
       step = await planAgentStep(db, ai, question, today, priorFacts, stepIdx);
@@ -385,6 +546,7 @@ export async function answerFinanceQuestion(
   }
 
   const facts = factBlocks.join('\n\n');
+  const budgetedFacts = budgetFactBlocks(factBlocks, 4000);
   try {
     const response = await ai.run(
       AI_MODEL,
@@ -399,7 +561,7 @@ export async function answerFinanceQuestion(
               'Phân biệt giả định và thực tế. Chỉ dùng văn bản thuần, không dùng Markdown, HTML hay emoji.',
             ].join('\n'),
           },
-          { role: 'user', content: JSON.stringify({ question, facts: facts.slice(0, 4000) }) },
+          { role: 'user', content: JSON.stringify({ question, facts: budgetedFacts }) },
         ],
         temperature: 0.2,
         max_tokens: 240,

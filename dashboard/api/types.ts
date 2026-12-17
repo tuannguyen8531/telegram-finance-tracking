@@ -223,6 +223,8 @@ export interface DashboardCategoriesResponse {
 export interface DashboardDebtsResponse {
   ok: true;
   today: string;
+  timezone: string;
+  wallets: DashboardWalletsResponse;
   summary: DashboardDebtsSummary;
   items: DashboardDebtItem[];
 }

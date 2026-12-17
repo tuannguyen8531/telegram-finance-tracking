@@ -174,3 +174,11 @@ it('accepts the ADD classification and keeps the confirmation step', async () =>
   expect(run).toHaveBeenCalledTimes(2);
   expect(rows()).toHaveLength(0);
 });
+
+it('treats paying an overdue fee as a transaction draft rather than a debt question', async () => {
+  run.mockRejectedValue(new Error('quota'));
+  const preview = await send('Đã trả phí quá hạn 50k');
+  expect(preview.text).toContain('Xác nhận giao dịch');
+  expect(preview.text).toContain('50.000 đ');
+  expect(rows()).toHaveLength(0);
+});
