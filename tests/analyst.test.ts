@@ -261,7 +261,7 @@ it('supports parallel multi-tool steps and multi-turn agent reasoning with hard 
     'Tháng nào gần đây chi nhiều nhất và khoản lớn nhất là gì?',
     today,
   );
-  expect(prepare.mock.calls.filter(([sql]) => sql.includes('SELECT * FROM categories'))).toHaveLength(1);
+  expect(prepare.mock.calls.filter(([sql]) => sql.includes('SELECT id, name, type FROM categories'))).toHaveLength(1);
   prepare.mockRestore();
   expect(multiTurn).toBe('Tháng 12/2026 có khoản chi lớn nhất là Bữa tối 150.000 đ.');
   expect(run).toHaveBeenCalledTimes(3);

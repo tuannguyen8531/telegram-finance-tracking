@@ -143,3 +143,23 @@ it('lets the user pick a wallet first when clicking Sửa ví', async () => {
   expect(updated.text).toContain('Đã cập nhật ví VCB chính (Bank)');
   expect((await listWallets(db))[0]).toMatchObject({ name: 'VCB chính', openingBalance: 2_000_000 });
 });
+
+it('reads balances and the default wallet in one query, including archived value only in the total', async () => {
+  await send('/wallet add A | CASH | 100k');
+  await send('/wallet add B | CASH | 200k');
+  await send('/wallet add C | CASH | 300k');
+  await send('/wallet default B');
+  db.sqlite.exec("UPDATE wallets SET is_archived = 1 WHERE name = 'C'");
+  const prepare = vi.spyOn(db, 'prepare');
+  for (const command of ['/balance@MyBot', '/wallet']) {
+    prepare.mockClear();
+    const { text } = await send(command);
+    expect(text).toContain('• B* ');
+    expect(text).not.toContain('• C');
+    expect(text).toContain('Tổng tài sản: 600.000 đ (đã gồm ví lưu trữ còn số dư)');
+    expect(prepare.mock.calls.filter(([sql]) => /^\s*SELECT/i.test(sql))).toHaveLength(1);
+  }
+  db.sqlite.exec("UPDATE wallets SET is_archived = 1 WHERE name = 'B'");
+  expect((await send('/balance')).text).toContain('• A (Tiền mặt): 100.000 đ');
+  prepare.mockRestore();
+});

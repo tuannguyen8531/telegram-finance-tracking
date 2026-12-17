@@ -67,6 +67,41 @@ export async function getEffectiveDefaultWalletId(db: D1Database): Promise<strin
   return row?.id;
 }
 
+const balanceColumn = `
+  w.opening_balance
+  + COALESCE((
+      SELECT SUM(
+        CASE
+          WHEN t.type = 'INCOME' AND t.wallet_id = w.id THEN t.amount
+          WHEN t.type = 'EXPENSE' AND t.wallet_id = w.id THEN -t.amount
+          WHEN t.type = 'TRANSFER' AND t.wallet_id = w.id THEN -t.amount
+          WHEN t.type = 'TRANSFER' AND t.to_wallet_id = w.id THEN t.amount
+          ELSE 0
+        END
+      )
+      FROM transactions t
+      WHERE t.deleted_at IS NULL
+        AND (t.wallet_id = w.id OR t.to_wallet_id = w.id)
+    ), 0) AS balance`;
+
+// One snapshot for both the displayed wallets and the total including archived balances.
+export async function getWalletOverview(db: D1Database) {
+  const { results } = await db.prepare(`
+    SELECT w.id, w.name, w.type, w.is_archived, w.id = s.value AS is_default,
+           ${balanceColumn}
+    FROM wallets w LEFT JOIN settings s ON s.key = 'defaultWalletId'
+    ORDER BY w.is_archived ASC, w.name ASC
+  `).all<Pick<WalletBalanceRow, 'id' | 'name' | 'type' | 'is_archived' | 'balance'> & {
+    is_default: number | null;
+  }>();
+  const activeWallets = results.filter(w => !w.is_archived);
+  return {
+    activeWallets,
+    totalAssets: results.reduce((sum, w) => sum + w.balance, 0),
+    effectiveDefaultId: activeWallets.find(w => w.is_default)?.id ?? activeWallets[0]?.id,
+  };
+}
+
 /**
  * Dynamically calculates current wallet balances from opening_balance + active transactions.
  * Balances are never persisted in storage, matching docs/database.md.
@@ -79,21 +114,7 @@ export async function listWalletsWithBalances(
   const sql = `
     SELECT
       w.*,
-      w.opening_balance
-      + COALESCE((
-          SELECT SUM(
-            CASE
-              WHEN t.type = 'INCOME' AND t.wallet_id = w.id THEN t.amount
-              WHEN t.type = 'EXPENSE' AND t.wallet_id = w.id THEN -t.amount
-              WHEN t.type = 'TRANSFER' AND t.wallet_id = w.id THEN -t.amount
-              WHEN t.type = 'TRANSFER' AND t.to_wallet_id = w.id THEN t.amount
-              ELSE 0
-            END
-          )
-          FROM transactions t
-          WHERE t.deleted_at IS NULL
-            AND (t.wallet_id = w.id OR t.to_wallet_id = w.id)
-        ), 0) AS balance
+      ${balanceColumn}
     FROM wallets w
     ${whereClause}
     ORDER BY w.is_archived ASC, w.name ASC

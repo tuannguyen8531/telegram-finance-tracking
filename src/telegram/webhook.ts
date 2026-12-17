@@ -131,7 +131,8 @@ async function processRegisteredUpdate(
   }
   const command = text.startsWith('/') ? text : managementReply(message.reply_to_message, env.TELEGRAM_BOT_TOKEN, text);
   if (command) {
-    if (!/^\/ask(?:@\w+)?(?=\s|$)/i.test(command)) logTask('command');
+    if (/^\/(balance|wallet)(?:@\w+)?$/i.test(command)) logTask('balance');
+    else if (!/^\/ask(?:@\w+)?(?=\s|$)/i.test(command)) logTask('command');
     await handleSlashCommand(env.DB, env.AI, tg, chatId, command, {
       userId: String(message.from!.id), repliedToId: message.reply_to_message?.message_id,
     });

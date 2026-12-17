@@ -25,3 +25,22 @@ Trung vị của ba lần chạy trên Node 24.14.0, so với `543cc63` cùng m�
 Thời gian local gồm cả SQLite chạy trong tiến trình Node. Để kiểm tra hạn mức Worker, dùng CPU time trên Cloudflare theo phiên bản. Tách cron và HTTP. Loại các lượt kiểm tra /health khi so sánh webhook. Số liệu tổng hợp theo phiên bản có thể lẫn nhiều loại thao tác.
 
 Trong Workers Logs, tìm sự kiện `worker_task`, đối chiếu với bản ghi invocation theo request ID để xem CPU. Trường `task` chỉ nhận nhãn cố định. `firstInIsolate` đánh dấu tác vụ đầu tiên được ghi trong isolate, chỉ dùng để khảo sát ảnh hưởng khởi tạo. Log này không chứa câu hỏi, dữ liệu sổ, mã người dùng hay token.
+
+## Đo toàn bộ webhook
+
+Từ thư mục gốc, chạy với SQLite trong bộ nhớ và Telegram, AI giả lập.
+
+```bash
+out=$(mktemp -d)
+node_modules/.bin/esbuild scripts/bench-webhook.ts --bundle --platform=node --format=esm --outfile="$out/webhook.mjs"
+node "$out/webhook.mjs"
+```
+
+Script kiểm tra phản hồi của cả hai lệnh với bốn ví, tắt ghi log ra terminal và không gửi request ra ngoài. Mỗi lệnh chạy 30 lượt làm nóng và 7 lô 100 lượt. Dùng cùng script trên hai bản, lấy trung vị của 5 lần chạy xen kẽ trên Node 24.14.0.
+
+| Lệnh | Bản 07560c0 (µs) | Sau tối ưu lần hai (µs) |
+|---|---:|---:|
+| /balance | 417,55 | 344,07 |
+| /ask Tổng tài sản hiện tại là bao nhiêu? | 400,07 | 382,42 |
+
+Hai nhóm mẫu /ask có khoảng dao động chồng lấn. Để kiểm tra trên production, đối chiếu nhãn `balance` và `ai_ask` với CPU của từng invocation từ lưu lượng sử dụng thường ngày.
