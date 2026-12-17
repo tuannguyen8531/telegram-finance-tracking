@@ -20,7 +20,7 @@ import {
 } from '../utils/format';
 import type { DebtDetail } from '../types';
 import { AI_MODEL, extractAiText } from './model';
-import { planAgentStep, type Plan, type PlanningSession } from './query-plan';
+import { planAgentStep, type AnalysisContext, type Plan } from './query-plan';
 import { moneyInClause } from './vietnamese';
 
 function period({ fromDate, toDate }: DateRange): string {
@@ -502,15 +502,15 @@ export async function answerFinanceQuestion(
   ai: Ai,
   question: string,
   today: string,
+  context: AnalysisContext = { executed: [] },
 ): Promise<string> {
-  const session: PlanningSession = {};
   const factBlocks: string[] = [];
 
   for (let stepIdx = 1; stepIdx <= AI_CONFIG.agentMaxSteps; stepIdx += 1) {
     const priorFacts = factBlocks.length > 0 ? budgetFactBlocks(factBlocks, 4000) : undefined;
     let step;
     try {
-      step = await planAgentStep(db, ai, question, today, priorFacts, stepIdx, session);
+      step = await planAgentStep(db, ai, question, today, priorFacts, stepIdx, context);
     } catch {
       if (factBlocks.length > 0) break;
       return 'Hiện chưa thể phân tích câu hỏi này bằng AI. Bạn có thể dùng /month, /day hoặc /budget để xem số liệu trực tiếp.';
@@ -518,6 +518,7 @@ export async function answerFinanceQuestion(
 
     if (!step) {
       if (factBlocks.length > 0) break;
+      if (context.previous) return 'Bạn muốn xem khoản nào và trong khoảng thời gian nào? Hãy Reply đúng câu trả lời cần hỏi tiếp hoặc ghi rõ chủ đề.';
       return 'Chưa xác định được cách tra cứu. Hãy nêu rõ khoản thu chi và thời gian, ví dụ: Tháng này chi cho ăn uống bao nhiêu?';
     }
 

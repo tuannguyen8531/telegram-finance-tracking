@@ -70,7 +70,7 @@ export async function handleCallbackQuery(
       tg.answerCallbackQuery(cb.id),
       tg.editMessageText(chatId, messageId, param === 'ask' ? 'Đã chọn hỏi về sổ.' : 'Đã chọn ghi giao dịch.'),
     ]);
-    await routeText(env, ctx, tg, chatId, input, param);
+    await routeText(env, ctx, tg, chatId, input.text, param, param === 'ask' ? input.repliedToId : undefined);
     return;
   }
 

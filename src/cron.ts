@@ -1,3 +1,4 @@
+import { pruneAnalysisContext } from './db/analysis-context';
 import { transactionList, budgetText, warnBudget, summaryText } from './telegram/messages';
 import { listBudgetsWithUsage } from './db/budgets';
 import { pruneExpiredPendingActions, pruneOldProcessedUpdates } from './db/pending';
@@ -128,6 +129,7 @@ export async function runDailyCron(env: AppEnv, overrideToday?: string): Promise
   // 3. Cleanup expired pending confirmations and old webhook deduplication rows (> 30 days)
   await Promise.all([
     pruneExpiredPendingActions(env.DB),
+    pruneAnalysisContext(env.DB),
     pruneOldProcessedUpdates(env.DB, 30),
   ]);
 }

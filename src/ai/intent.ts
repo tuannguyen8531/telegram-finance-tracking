@@ -6,10 +6,19 @@ import { moneyInClause, splitClauses } from './vietnamese';
 
 export type Intent = 'add' | 'ask' | 'unknown';
 
+export function isFollowUp(text: string): boolean {
+  const s = normalizeVietnamese(text).replace(/\s+/g, ' ')
+    .replace(/^(the|vay) /, '').replace(/[?？.!]+$/, '').trim();
+  if (/\b(neu|gia su|du dinh)\b|\d\s*(k|tr|nghin|ngan|d|trieu)\b/.test(s)) return false;
+  return /^(con )?((thang|tuan|nam) (nay|truoc)|hom qua|hom nay)$/.test(s)
+    || /^(chi tiet hon|cu the hon|ke tiep|trung binh moi (ngay|thang|tuan)( bao nhieu)?)$/.test(s)
+    || /^(con vi .+|.{1,45} thi sao|so voi (thang|tuan|nam|hom) .+)$/.test(s);
+}
+
 function localIntent(text: string): Intent {
   const s = normalizeVietnamese(text).replace(/\s+/g, ' ');
   // Check questions and hypothetical spending before looking for transaction amounts.
-  if (INTENT_ASK_PATTERNS.some((pattern) => pattern.test(s))) {
+  if (isFollowUp(text) || INTENT_ASK_PATTERNS.some((pattern) => pattern.test(s))) {
     return 'ask';
   }
 

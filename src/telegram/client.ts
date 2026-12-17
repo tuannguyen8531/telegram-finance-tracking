@@ -6,6 +6,7 @@ export interface InlineKeyboardButton {
 }
 
 export interface SendMessageOptions {
+  onPageSent?: (id: number) => void;
   replyPlaceholder?: string;
   inlineKeyboard?: InlineKeyboardButton[][];
 }
@@ -129,6 +130,7 @@ export class TelegramClient {
     for (const [index, page] of pages.entries()) {
       id = await this.sendPage(chatId, page, index === pages.length - 1 ? options : undefined);
       if (id === null) break;
+      options?.onPageSent?.(id);
     }
     return id;
   }

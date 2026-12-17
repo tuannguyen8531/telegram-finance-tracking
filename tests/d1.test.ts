@@ -1,4 +1,5 @@
 import { openDebtNet } from '../src/db/debts';
+import { loadAnalysisContext, saveAnalysisContext } from '../src/db/analysis-context';
 import { transactionMetric } from '../src/db/analysis';
 import { createRecurringRule, processDueRecurringRules } from '../src/db/recurring';
 import { expect, it } from 'vitest';
@@ -18,6 +19,12 @@ it('local D1 migrates, rolls back a failed batch and imports 100 rows once', asy
     for (const script of migrationScripts()) {
       await db.batch(unstable_splitSqlQuery(script).map(sql => db.prepare(sql)));
     }
+    const plans = [{ operation: 'BALANCE' }];
+    await saveAnalysisContext(db, '42', '1', [21, 22], plans);
+    expect(await loadAnalysisContext(db, '42', { userId: '1', repliedToId: 21 })).toEqual(plans);
+    expect(await loadAnalysisContext(db, '42', { userId: '1' })).toEqual(plans);
+    expect(await loadAnalysisContext(db, '42', { userId: '2' })).toBeUndefined();
+    expect(await loadAnalysisContext(db, '43', { userId: '1', repliedToId: 22 })).toBeUndefined();
     const date = '2026-01-01';
     const wallet = await createWallet(db, {
       name: 'Test', type: 'CASH', openingBalance: 0, openedOn: date,
@@ -54,7 +61,7 @@ it('local D1 migrates, rolls back a failed batch and imports 100 rows once', asy
     const choice = await createPendingAction(db, '42', 'CHOOSE_INTENT', { text: '40k' });
     expect(await takeIntentChoice(db, choice, '43')).toBeNull();
     const clicks = await Promise.all([takeIntentChoice(db, choice, '42'), takeIntentChoice(db, choice, '42')]);
-    expect(clicks.filter(Boolean)).toEqual(['40k']);
+    expect(clicks.filter(Boolean)).toEqual([{ text: '40k' }]);
     const token = await createPendingAction(db, '42', 'CREATE_TRANSACTION', inputs);
     const stale = pendingConfirmation(db, token, '42', inputs);
     const edited = inputs.map(item => ({ ...item, amount: 20 }));

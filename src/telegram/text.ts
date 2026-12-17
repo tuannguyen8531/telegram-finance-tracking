@@ -28,20 +28,19 @@ export async function routeText(
   mode: 'auto' | 'add' | 'ask',
   repliedToId?: number,
 ): Promise<void> {
-  const pending = repliedToId
+  const pending = mode !== 'ask' && repliedToId
     ? await findPendingActionByMessageId<PendingBatchTransactions>(env.DB, chatId, repliedToId)
     : null;
   const intent = mode === 'auto' && !pending ? await detectIntent(env.AI, text) : mode;
-  if (pending) logTask('transaction_edit');
-  else if (intent === 'ask') logTask('ai_ask');
-  else if (intent === 'unknown') logTask('choose_intent');
-  else logTask('transaction_add');
   if (intent === 'ask') {
-    await handleSlashCommand(env.DB, env.AI, tg, chatId, '/ask ' + text);
+    await handleSlashCommand(env.DB, env.AI, tg, chatId, '/ask ' + text, {
+      userId: env.TELEGRAM_ALLOWED_USER_ID?.trim() || chatId, repliedToId,
+    });
     return;
   }
   if (intent === 'unknown') {
-    const token = await createPendingAction(env.DB, chatId, 'CHOOSE_INTENT', { text });
+    logTask('choose_intent');
+    const token = await createPendingAction(env.DB, chatId, 'CHOOSE_INTENT', { text, repliedToId });
     ctx.waitUntil(pruneExpiredPendingActions(env.DB));
     await tg.sendMessage(chatId, 'Bạn muốn ghi giao dịch hay hỏi về sổ?\n\n' + text.slice(0, 300), {
       inlineKeyboard: [[
@@ -52,6 +51,7 @@ export async function routeText(
     return;
   }
 
+  logTask(pending ? 'transaction_edit' : 'transaction_add');
   const [wallets, categories, tz] = await Promise.all([
     listWallets(env.DB),
     listCategories(env.DB),

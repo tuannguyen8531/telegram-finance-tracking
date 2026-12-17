@@ -1,4 +1,7 @@
+import { logTask } from '../telemetry';
 import { answerFinanceQuestion } from '../ai/analyst';
+import { isFollowUp } from '../ai/intent';
+import { loadAnalysisContext, saveAnalysisContext, type AnalysisThread } from '../db/analysis-context';
 import { getTimezone } from '../db/settings';
 import { AppError } from '../errors';
 import {
@@ -28,6 +31,7 @@ export async function handleSlashCommand(
   tg: TelegramClient,
   chatId: string,
   text: string,
+  thread?: AnalysisThread,
 ): Promise<void> {
   const trimmed = text.trim();
   const [rawCmd = '', ...rest] = trimmed.split(/\s+/);
@@ -136,8 +140,23 @@ export async function handleSlashCommand(
           );
           return;
         }
-        const answer = await answerFinanceQuestion(db, ai, argsText, today);
-        await tg.sendMessage(chatId, answer);
+        const followUp = isFollowUp(argsText);
+        logTask(thread?.repliedToId !== undefined ? 'ai_reply' : followUp ? 'ai_follow_up' : 'ai_ask');
+        const previous = thread && (followUp || thread.repliedToId !== undefined)
+          ? await loadAnalysisContext(db, chatId, thread).catch(() => undefined)
+          : undefined;
+        if (thread && followUp && !previous) {
+          await tg.sendMessage(chatId, 'Bạn muốn hỏi tiếp về khoản nào? Hãy Reply câu trả lời trong 7 ngày qua hoặc ghi rõ chủ đề và thời gian.');
+          return;
+        }
+        const context = { previous, executed: [] as unknown[] };
+        const answer = await answerFinanceQuestion(db, ai, argsText, today, context);
+        const ids: number[] = [];
+        const last = await tg.sendMessage(chatId, answer, { onPageSent: id => ids.push(id) });
+        if (thread && last && context.executed.length) {
+          await saveAnalysisContext(db, chatId, thread.userId, ids.length ? ids : [last], context.executed)
+            .catch(() => console.warn('analysis_context_save_failed'));
+        }
         return;
       }
 
