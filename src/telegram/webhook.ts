@@ -133,9 +133,9 @@ async function processRegisteredUpdate(
   if (command) {
     if (/^\/(balance|wallet)(?:@\w+)?$/i.test(command)) logTask('balance');
     else if (!/^\/ask(?:@\w+)?(?=\s|$)/i.test(command)) logTask('command');
-    await handleSlashCommand(env.DB, env.AI, tg, chatId, command, {
+    await handleSlashCommand(env.DB, env.AI, tg, chatId, command, env.AI_CONTEXT_ENABLED === 'true' ? {
       userId: String(message.from!.id), repliedToId: message.reply_to_message?.message_id,
-    });
+    } : undefined);
     return;
   }
   await routeText(env, ctx, tg, chatId, text, 'auto', message.reply_to_message?.message_id);

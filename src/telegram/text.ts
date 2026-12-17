@@ -31,16 +31,17 @@ export async function routeText(
   const pending = mode !== 'ask' && repliedToId
     ? await findPendingActionByMessageId<PendingBatchTransactions>(env.DB, chatId, repliedToId)
     : null;
-  const intent = mode === 'auto' && !pending ? await detectIntent(env.AI, text) : mode;
+  const contextEnabled = env.AI_CONTEXT_ENABLED === 'true';
+  const intent = mode === 'auto' && !pending ? await detectIntent(env.AI, text, contextEnabled) : mode;
   if (intent === 'ask') {
-    await handleSlashCommand(env.DB, env.AI, tg, chatId, '/ask ' + text, {
+    await handleSlashCommand(env.DB, env.AI, tg, chatId, '/ask ' + text, contextEnabled ? {
       userId: env.TELEGRAM_ALLOWED_USER_ID?.trim() || chatId, repliedToId,
-    });
+    } : undefined);
     return;
   }
   if (intent === 'unknown') {
     logTask('choose_intent');
-    const token = await createPendingAction(env.DB, chatId, 'CHOOSE_INTENT', { text, repliedToId });
+    const token = await createPendingAction(env.DB, chatId, 'CHOOSE_INTENT', contextEnabled ? { text, repliedToId } : { text });
     ctx.waitUntil(pruneExpiredPendingActions(env.DB));
     await tg.sendMessage(chatId, 'Bạn muốn ghi giao dịch hay hỏi về sổ?\n\n' + text.slice(0, 300), {
       inlineKeyboard: [[

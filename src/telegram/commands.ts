@@ -141,12 +141,17 @@ export async function handleSlashCommand(
           );
           return;
         }
+        if (!thread) {
+          logTask('ai_ask');
+          await tg.sendMessage(chatId, await answerFinanceQuestion(db, ai, argsText, today));
+          return;
+        }
         const followUp = isFollowUp(argsText);
-        logTask(thread?.repliedToId !== undefined ? 'ai_reply' : followUp ? 'ai_follow_up' : 'ai_ask');
-        const previous = thread && (followUp || thread.repliedToId !== undefined)
+        logTask(thread.repliedToId !== undefined ? 'ai_reply' : followUp ? 'ai_follow_up' : 'ai_ask');
+        const previous = followUp || thread.repliedToId !== undefined
           ? await loadAnalysisContext(db, chatId, thread).catch(() => undefined)
           : undefined;
-        if (thread && followUp && !previous) {
+        if (followUp && !previous) {
           await tg.sendMessage(chatId, 'Bạn muốn hỏi tiếp về khoản nào? Hãy Reply câu trả lời trong 7 ngày qua hoặc ghi rõ chủ đề và thời gian.');
           return;
         }
@@ -154,7 +159,7 @@ export async function handleSlashCommand(
         const answer = await answerFinanceQuestion(db, ai, argsText, today, context);
         const ids: number[] = [];
         const last = await tg.sendMessage(chatId, answer, { onPageSent: id => ids.push(id) });
-        if (thread && last && context.executed.length) {
+        if (last && context.executed.length) {
           await saveAnalysisContext(db, chatId, thread.userId, ids.length ? ids : [last], context.executed)
             .catch(() => console.warn('analysis_context_save_failed'));
         }

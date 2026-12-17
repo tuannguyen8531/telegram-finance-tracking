@@ -502,7 +502,7 @@ export async function answerFinanceQuestion(
   ai: Ai,
   question: string,
   today: string,
-  context: AnalysisContext = { executed: [] },
+  context: AnalysisContext = {},
 ): Promise<string> {
   const factBlocks: string[] = [];
 

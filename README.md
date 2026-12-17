@@ -116,7 +116,9 @@ Có thể nhắn `Tiền ăn 40k` để tạo bản nháp hoặc `Hôm qua tôi 
 
 Bot kiểm tra dấu hiệu câu hỏi trước số tiền. Chỉ tin nhắn chưa rõ ý mới cần thêm một lượt AI để phân loại. Nếu chưa xác định được, chọn **Ghi giao dịch** hoặc **Hỏi về sổ** trong 15 phút. Nút ghi chỉ mở bản nháp, vẫn cần chọn **Lưu giao dịch**. Khi AI không khả dụng, bộ phân tích cục bộ vẫn xử lý được các khoản đơn giản.
 
-**Hỏi tiếp trên Telegram** (cần migration `0007_analysis_context.sql`). Sau khi hỏi `/ask Tháng này ăn uống hết bao nhiêu?`, bạn có thể nhắn `Còn tháng trước?` trong 5 phút. Bot dùng lượt phân tích gần nhất của bạn trong cuộc trò chuyện. Nếu đã đổi chủ đề, hãy Reply trực tiếp câu trả lời cần hỏi tiếp trong vòng 7 ngày. Khi không tìm thấy tin được Reply, bot không tự chuyển sang chủ đề mới nhất.
+**Hỏi tiếp trên Telegram** cần migration `0007_analysis_context.sql`. Đặt `vars.AI_CONTEXT_ENABLED` trong `wrangler.jsonc` thành chuỗi `"true"` và triển khai Worker để bật. Đổi thành `"false"` rồi triển khai lại để dừng đọc và ghi ngữ cảnh. Nếu thiếu biến hoặc giá trị khác `"true"`, tính năng cũng tắt. Cron vẫn dọn bản ghi hết hạn sau khi tắt.
+
+Sau khi hỏi `/ask Tháng này ăn uống hết bao nhiêu?`, bạn có thể nhắn `Còn tháng trước?` trong 5 phút. Bot dùng lượt phân tích gần nhất của bạn trong cuộc trò chuyện. Nếu đã đổi chủ đề, hãy Reply trực tiếp câu trả lời cần hỏi tiếp trong vòng 7 ngày. Khi không tìm thấy tin được Reply, bot không tự chuyển sang chủ đề mới nhất.
 
 D1 lưu phép tra cứu và bộ lọc đã kiểm tra (có thể gồm tên người, tên ví, từ khóa và số tiền), cùng mã người dùng, cuộc trò chuyện, tin trả lời và thời điểm. Bot truy vấn lại sổ mỗi lần hỏi. Cron hằng ngày dọn ngữ cảnh hết hạn. Luồng tạo và sửa giao dịch không dùng ngữ cảnh phân tích.
 

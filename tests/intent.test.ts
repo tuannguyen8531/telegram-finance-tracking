@@ -12,6 +12,7 @@ const user = { id: 42 };
 const run = vi.fn();
 const today = '2026-12-13';
 let id = 0;
+let contextFlag: string | undefined;
 let walletId: string;
 type Message = { text: string; reply_markup?: { inline_keyboard: InlineKeyboardButton[][] } };
 const sent: Message[] = [];
@@ -19,6 +20,7 @@ const sent: Message[] = [];
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(today + 'T10:00:00Z'));
+  contextFlag = 'true';
   db = createTestDb();
   walletId = (await createWallet(db, {
     name: 'Tiền mặt', type: 'CASH', openingBalance: 0, openedOn: '2026-01-01',
@@ -38,7 +40,7 @@ afterEach(() => {
 });
 
 async function update(payload: Omit<TelegramUpdate, 'update_id'>) {
-  const env: AppEnv = { DB: db, AI: { run } as unknown as Ai, TELEGRAM_BOT_TOKEN: 'fake',
+  const env: AppEnv = { AI_CONTEXT_ENABLED: contextFlag, DB: db, AI: { run } as unknown as Ai, TELEGRAM_BOT_TOKEN: 'fake',
     TELEGRAM_CHAT_ID: '42', TELEGRAM_WEBHOOK_SECRET: '' };
   const tasks: Promise<unknown>[] = [];
   await handleTelegramUpdate(env, { waitUntil: p => tasks.push(p) }, { update_id: ++id, ...payload });
@@ -230,4 +232,20 @@ it('keeps recent analysis across a draft, never guesses a missing Reply target',
   await send('Trung bình mỗi ngày bao nhiêu?');
   expect(JSON.parse(run.mock.calls[3]![1].messages[1].content).previousQueries).toEqual([expensePlan]);
   expect(run).toHaveBeenCalledTimes(5);
+});
+
+it.each(['false', undefined, 'invalid'])('skips history reads and writes with flag %s', async flag => {
+  planAnswer(expensePlan);
+  await send('/ask Tiền ăn tháng này?');
+  contextFlag = flag;
+  const prepare = vi.spyOn(db, 'prepare');
+  for (const text of ['/ask Còn tháng trước?', 'Còn tháng trước?']) {
+    planAnswer(expensePlan);
+    await send(text, true);
+    const messages = run.mock.calls.at(-2)![1].messages;
+    expect(JSON.parse(messages[1].content).previousQueries).toBeUndefined();
+    expect(messages[0].content).not.toContain('previousQueries');
+  }
+  expect(prepare.mock.calls.some(([sql]) => sql.includes('telegram_analysis_context'))).toBe(false);
+  prepare.mockRestore();
 });

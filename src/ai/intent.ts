@@ -15,10 +15,10 @@ export function isFollowUp(text: string): boolean {
     || /^(con vi .+|.{1,45} thi sao|so voi (thang|tuan|nam|hom) .+)$/.test(s);
 }
 
-function localIntent(text: string): Intent {
+function localIntent(text: string, contextEnabled: boolean): Intent {
   const s = normalizeVietnamese(text).replace(/\s+/g, ' ');
   // Check questions and hypothetical spending before looking for transaction amounts.
-  if (isFollowUp(text) || INTENT_ASK_PATTERNS.some((pattern) => pattern.test(s))) {
+  if ((contextEnabled && isFollowUp(text)) || INTENT_ASK_PATTERNS.some((pattern) => pattern.test(s))) {
     return 'ask';
   }
 
@@ -37,8 +37,8 @@ function localIntent(text: string): Intent {
   return 'unknown';
 }
 
-export async function detectIntent(ai: Ai, text: string): Promise<Intent> {
-  const local = localIntent(text);
+export async function detectIntent(ai: Ai, text: string, contextEnabled = false): Promise<Intent> {
+  const local = localIntent(text, contextEnabled);
   if (local !== 'unknown') return local;
 
   try {

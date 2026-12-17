@@ -165,4 +165,6 @@ export interface WorkerSecrets {
   TELEGRAM_WEBHOOK_SECRET?: string;
 }
 
-export type AppEnv = Env & WorkerSecrets;
+export type AppEnv = Omit<Env, 'AI_CONTEXT_ENABLED'> & WorkerSecrets & {
+  AI_CONTEXT_ENABLED?: string;
+};
