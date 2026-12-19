@@ -1,6 +1,6 @@
 import { listBudgetsForMonths } from '../db/budgets';
 import { listCategories } from '../db/categories';
-import { settleDebt } from '../db/debts';
+import { findDebtById, settleDebt } from '../db/debts';
 import {
   cancelPendingAction,
   createPendingAction,
@@ -132,17 +132,70 @@ export async function handleCallbackQuery(
   }
 
   if (action === 'ds') {
+    const debt = await findDebtById(env.DB, token);
+    if (!debt) {
+      await tg.answerCallbackQuery(cb.id, 'Không tìm thấy khoản vay.');
+      return;
+    }
+    if (debt.status === 'SETTLED') {
+      await tg.answerCallbackQuery(cb.id, 'Khoản này đã được đánh dấu hoàn tất trước đó.');
+      return;
+    }
+    const txActionLabel =
+      debt.direction === 'LENT'
+        ? 'Tất toán & cộng ví'
+        : 'Tất toán & trừ ví';
+    const summaryLine = `${debt.direction === 'LENT' ? 'Thu hồi khoản cho vay từ' : 'Trả nợ cho'} ${debt.person} (${formatVnd(debt.amount)} · ví ${debt.walletName})`;
+    await Promise.allSettled([
+      tg.answerCallbackQuery(cb.id, 'Chọn cách tất toán.'),
+      tg.sendMessage(
+        chatId,
+        [
+          `Xác nhận tất toán: ${summaryLine}`,
+          '',
+          '• Chỉ đánh dấu xong: không tạo giao dịch, giữ nguyên số dư ví.',
+          `• ${txActionLabel}: đánh dấu xong và ghi giao dịch vào ví (chỉ dùng nếu đã ghi chi/ứng trước đó).`,
+        ].join('\n'),
+        {
+          inlineKeyboard: [
+            [{ text: 'Chỉ đánh dấu xong', callback_data: `dso:${debt.id}` }],
+            [{ text: txActionLabel, callback_data: `dst:${debt.id}` }],
+            [{ text: 'Hủy', callback_data: `dsc:${debt.id}` }],
+          ],
+        },
+      ),
+    ]);
+    return;
+  }
+
+  if (action === 'dso' || action === 'dst') {
+    const recordTransaction = action === 'dst';
     let result;
     try {
       const today = todayInTimezone(await getTimezone(env.DB));
-      result = await settleDebt(env.DB, token, today);
+      result = await settleDebt(env.DB, token, today, { recordTransaction });
     } catch (err) {
-      await tg.answerCallbackQuery(cb.id, err instanceof AppError ? err.message : 'Hãy kiểm tra /debt trước khi thử lại.');
+      await tg.answerCallbackQuery(
+        cb.id,
+        err instanceof AppError ? err.message : 'Hãy kiểm tra /debt trước khi thử lại.',
+      );
       return;
     }
+    const text = settlement(result.debt, result.transaction);
     await Promise.allSettled([
-      tg.answerCallbackQuery(cb.id, 'Đã tất toán. Kiểm tra bằng /recent.'),
-      tg.sendMessage(chatId, settlement(result.debt, result.transaction)),
+      tg.answerCallbackQuery(
+        cb.id,
+        recordTransaction ? 'Đã tất toán và ghi giao dịch.' : 'Đã đánh dấu hoàn tất.',
+      ),
+      tg.editMessageText(chatId, messageId, text),
+    ]);
+    return;
+  }
+
+  if (action === 'dsc') {
+    await Promise.allSettled([
+      tg.answerCallbackQuery(cb.id, 'Đã hủy.'),
+      tg.editMessageText(chatId, messageId, 'Đã hủy thao tác tất toán.'),
     ]);
     return;
   }

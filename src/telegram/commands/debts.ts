@@ -60,7 +60,7 @@ export async function handleDebtCommand(ctx: CommandContext): Promise<void> {
 
     lines.push(
       '',
-      'Lệnh: /debt add ..., /debt settle <mã>, /debt delete <mã>, /debt all',
+      'Lệnh: /debt add ..., /debt settle <mã> [tx], /debt delete <mã>, /debt all',
     );
 
     const openDebts = debts.filter((d) => d.status === 'OPEN').slice(0, 10);
@@ -124,18 +124,32 @@ export async function handleDebtCommand(ctx: CommandContext): Promise<void> {
   }
 
   if (sub === 'settle') {
-    if (!subArgs) {
-      await tg.sendMessage(chatId, 'Cú pháp: /debt settle <mã>');
+    const settleTokens = subArgs.split(/\s+/).filter(Boolean);
+    const shortId = settleTokens[0];
+    if (!shortId) {
+      await tg.sendMessage(
+        chatId,
+        'Cú pháp: /debt settle <mã> [tx]\nMặc định chỉ đánh dấu hoàn tất (không đổi số dư ví). Thêm "tx" nếu muốn ghi giao dịch vào ví.',
+      );
       return;
     }
-    const debt = await findDebtByShortId(db, subArgs);
+    const flag = settleTokens[1]?.toLowerCase();
+    const recordTransaction = flag === 'tx' || flag === 'vi' || flag === 'ví' || flag === 'gd';
+    const debt = await findDebtByShortId(db, shortId);
     if (!debt) {
-      throw new AppError('NOT_FOUND', `Không tìm thấy khoản vay "${subArgs}".`);
+      throw new AppError('NOT_FOUND', `Không tìm thấy khoản vay "${shortId}".`);
     }
-    const { transaction } = await settleDebt(db, debt.id, today);
-    const sent = await tg.sendMessage(chatId, settlement(debt, transaction)).catch(() => null);
+    const { debt: settled, transaction } = await settleDebt(db, debt.id, today, {
+      recordTransaction,
+    });
+    const sent = await tg.sendMessage(chatId, settlement(settled, transaction)).catch(() => null);
     if (sent === null) {
-      await tg.sendMessage(chatId, 'Đã tất toán. Xem giao dịch bằng /recent.');
+      await tg.sendMessage(
+        chatId,
+        transaction
+          ? 'Đã tất toán và ghi giao dịch. Xem giao dịch bằng /recent.'
+          : 'Đã đánh dấu hoàn tất khoản vay/cho vay.',
+      );
     }
     return;
   }

@@ -81,7 +81,6 @@ export function WalletsPage({
     if (debtDirectionFilter !== 'ALL' && d.direction !== debtDirectionFilter) return false;
     return true;
   });
-  const netWorthAfterDebts = totalAssets + debtSummary.net;
 
   const positiveSum = activeWallets.reduce((sum, w) => sum + (w.balance > 0 ? w.balance : 0), 0);
   const distribution = activeWallets.map((w, idx) => ({
@@ -134,17 +133,6 @@ export function WalletsPage({
                   >
                     {totalChange > 0 && !hideAmounts ? '+' : ''}
                     {formatVnd(totalChange, hideAmounts)} so với ban đầu
-                  </span>
-                </>
-              )}
-              {debtSummary.openCount > 0 && (
-                <>
-                  <span style={{ color: 'var(--text-secondary)' }}>·</span>
-                  <span style={{ color: 'var(--text-secondary)' }}>
-                    Thực có sau vay nợ:{' '}
-                    <strong style={{ color: 'var(--text-primary)' }}>
-                      {formatVnd(netWorthAfterDebts, hideAmounts)}
-                    </strong>
                   </span>
                 </>
               )}

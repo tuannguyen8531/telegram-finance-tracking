@@ -77,12 +77,18 @@ it('FIN-03 rolls back a real SQL failure on the second valid row', async () => {
 it('FIN-04 rolls back a failed settlement and serializes concurrent retries', async () => {
   const debt = await createDebt(db, { direction: 'cho vay', person: 'A', walletId, amount: 100 });
   db.sqlite.exec("CREATE TRIGGER fail BEFORE UPDATE ON debts BEGIN SELECT RAISE(ABORT,'fault'); END");
-  await expect(settleDebt(db, debt.id, date)).rejects.toThrow('fault');
+  await expect(settleDebt(db, debt.id, date, { recordTransaction: true })).rejects.toThrow('fault');
   expect(rows()).toHaveLength(0);
   db.sqlite.exec('DROP TRIGGER fail');
-  const results = await Promise.allSettled([settleDebt(db, debt.id, date), settleDebt(db, debt.id, date)]);
+  const results = await Promise.allSettled([
+    settleDebt(db, debt.id, date, { recordTransaction: true }),
+    settleDebt(db, debt.id, date, { recordTransaction: true }),
+  ]);
   expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1);
   expect(rows()).toHaveLength(1);
+  expect(String(rows()[0]!.id)).toMatch(
+    /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+  );
   expect(db.sqlite.prepare('SELECT status, settled_tx_id FROM debts').get())
     .toMatchObject({ status: 'SETTLED', settled_tx_id: rows()[0]!.id });
   expect((await listWalletsWithBalances(db))[0]?.balance).toBe(1100);
@@ -99,6 +105,9 @@ it('FIN-05 retries a failed month marker once and respects soft deletion', async
   expect(runs.flatMap(r => r.created)).toHaveLength(1);
   expect(runs.flatMap(r => r.skipped)).toEqual([]);
   expect(rows()).toMatchObject([{ date }]);
+  expect(String(rows()[0]!.id)).toMatch(
+    /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+  );
   await softDeleteTransaction(db, String(rows()[0]!.id));
   db.sqlite.exec('UPDATE recurring_rules SET last_run_month=NULL');
   await run();

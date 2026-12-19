@@ -597,7 +597,7 @@ describe('Finance Business Rules (docs/plan.md)', () => {
     expect(await listQuickTemplates(db)).toHaveLength(0);
   });
 
-  it('tracks lent/borrowed debts and settles into a real transaction updating wallet balance', async () => {
+  it('tracks lent/borrowed debts, defaults settlement to ledger-only, and optionally records a UUID transaction', async () => {
     const wallet = await createWallet(db, {
       name: 'VCB',
       type: 'BANK',
@@ -610,24 +610,45 @@ describe('Finance Business Rules (docs/plan.md)', () => {
       person: 'Minh',
       amount: 500_000,
       walletId: wallet.id,
-      note: 'Ứng tiền ăn nhóm',
+      note: 'Cho mượn tiền mặt',
       dueDate: '2026-12-20',
     });
     expect(lent.direction).toBe('LENT');
     expect(await listDebts(db)).toHaveLength(1);
 
-    const { debt: settled, transaction } = await settleDebt(db, lent.id, TODAY);
-    expect(settled.status).toBe('SETTLED');
-    expect(transaction.type).toBe('INCOME');
-    expect(transaction.amount).toBe(500_000);
-    expect(await calculateTotalAssets(db)).toBe(1_500_000);
+    // Default settlement marks settled without altering wallet balance
+    const { debt: settledOnly, transaction: noTx } = await settleDebt(db, lent.id, TODAY);
+    expect(settledOnly.status).toBe('SETTLED');
+    expect(noTx).toBeNull();
+    expect(await calculateTotalAssets(db)).toBe(1_000_000);
     expect(await listDebts(db, false)).toHaveLength(0);
     expect(await listDebts(db, true)).toHaveLength(1);
 
     // Settling again throws CONFLICT
     await expect(settleDebt(db, lent.id, TODAY)).rejects.toThrow();
 
+    // Optional settlement with transaction records a regular UUID transaction (no debt- prefix)
+    const advance = await createDebt(db, {
+      direction: 'cho vay',
+      person: 'Lan',
+      amount: 300_000,
+      walletId: wallet.id,
+      note: 'Ứng tiền ăn nhóm',
+    });
+    const { debt: settledWithTx, transaction } = await settleDebt(db, advance.id, TODAY, {
+      recordTransaction: true,
+    });
+    expect(settledWithTx.status).toBe('SETTLED');
+    expect(transaction).not.toBeNull();
+    expect(transaction!.id).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
+    expect(transaction!.type).toBe('INCOME');
+    expect(transaction!.amount).toBe(300_000);
+    expect(await calculateTotalAssets(db)).toBe(1_300_000);
+
     await deleteDebt(db, lent.id);
+    await deleteDebt(db, advance.id);
     expect(await listDebts(db, true)).toHaveLength(0);
   });
 });

@@ -1,7 +1,7 @@
 import { FALLBACK_CATEGORY_KEYWORD } from '../config';
 import { AppError } from '../errors';
 import type { DebtDetail, DebtDirection, DebtStatus, Transaction } from '../types';
-import { newId } from '../utils/crypto';
+import { deterministicUuid, newId } from '../utils/crypto';
 import { isValidCalendarDate, nowIso } from '../utils/datetime';
 import { transactionTypes, normalizeVietnamese } from '../utils/format';
 import { assertNonEmptyString, assertPositiveSafeInteger } from '../utils/validation';
@@ -179,17 +179,47 @@ export async function findDebtByShortId(
   return results[0] ? mapDebtRow(results[0]) : null;
 }
 
+export interface SettleDebtOptions {
+  recordTransaction?: boolean;
+}
+
 export async function settleDebt(
   db: D1Database,
   id: string,
   today: string,
-): Promise<{ debt: DebtDetail; transaction: Transaction }> {
+  options: SettleDebtOptions = {},
+): Promise<{ debt: DebtDetail; transaction: Transaction | null }> {
   const debt = await findDebtById(db, id);
   if (!debt) {
     throw new AppError('NOT_FOUND', 'Không tìm thấy khoản vay.');
   }
   if (debt.status === 'SETTLED') {
     throw new AppError('CONFLICT', 'Khoản này đã được đánh dấu hoàn tất trước đó.');
+  }
+
+  const now = nowIso();
+  if (!options.recordTransaction) {
+    const res = await db
+      .prepare(
+        `UPDATE debts
+         SET status = 'SETTLED', settled_at = ?, settled_tx_id = NULL, updated_at = ?
+         WHERE id = ? AND status = 'OPEN'`,
+      )
+      .bind(now, now, debt.id)
+      .run();
+    if ((res.meta?.changes ?? 0) === 0) {
+      throw new AppError('CONFLICT', 'Khoản này đã được đánh dấu hoàn tất trước đó.');
+    }
+    return {
+      debt: {
+        ...debt,
+        status: 'SETTLED',
+        settledAt: now,
+        settledTxId: '',
+        updatedAt: now,
+      },
+      transaction: null,
+    };
   }
 
   const txType = debt.direction === 'LENT' ? 'INCOME' : 'EXPENSE';
@@ -207,8 +237,7 @@ export async function settleDebt(
       ? `Thu hồi khoản cho ${debt.person} vay${debt.note ? ` (${debt.note})` : ''}`
       : `Trả nợ ${debt.person}${debt.note ? ` (${debt.note})` : ''}`;
 
-  const now = nowIso();
-  const txId = `debt-${debt.id.slice(0, 12)}`;
+  const txId = await deterministicUuid(`debt-settle:${debt.id}`);
   const [transaction] = await createTransactionsBatch(
     db,
     [

@@ -200,9 +200,10 @@ it('queries debts, recurring rules, monthly trends and top transaction lists', a
   expect(budgetFlexible).toContain('Ngân sách tháng 12/2026');
   expect(budgetFlexible).toContain('còn 150.000 đ');
 
-  // BALANCE includes net worth after open debts
-  const balanceWithDebts = await ask({ operation: 'BALANCE' }, 'Trừ hết nợ tôi còn bao nhiêu?');
-  expect(balanceWithDebts).toContain('Thực có sau vay nợ:');
+  // BALANCE reports wallet balances separately from debt records
+  const balanceAnswer = await ask({ operation: 'BALANCE' }, 'Tổng tài sản hiện tại?');
+  expect(balanceAnswer).toContain('Tổng tài sản:');
+  expect(balanceAnswer).not.toContain('Thực có sau vay nợ:');
 });
 
 it('supports parallel multi-tool steps and multi-turn agent reasoning with hard step cap', async () => {

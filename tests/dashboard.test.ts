@@ -830,7 +830,7 @@ describe('Dashboard Worker Access & Local D1', () => {
     const openBody = (await openRes.json()) as DashboardDebtsResponse;
     expect(openBody.items).toHaveLength(2);
     expect(openBody.timezone).toBe('Asia/Ho_Chi_Minh');
-    expect(openBody.wallets.totalAssets).toBe(10_300_000);
+    expect(openBody.wallets.totalAssets).toBe(10_000_000);
     expect(formatIsoDateVi('2026-12-16T17:30:00.000Z', 'Asia/Ho_Chi_Minh')).toBe('17/12/2026');
     expect(openBody.summary).toEqual({
       totalLent: 1_500_000,

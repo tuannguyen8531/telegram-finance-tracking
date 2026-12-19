@@ -88,8 +88,11 @@ export function templateText(t: QuickTemplateDetail | RecurringRuleDetail): stri
   return lines.join('\n');
 }
 
-export function settlement(debt: DebtDetail, tx: Transaction): string {
+export function settlement(debt: DebtDetail, tx: Transaction | null): string {
   const action = debt.direction === 'LENT' ? 'Đã thu hồi khoản cho vay từ' : 'Đã trả nợ cho';
+  if (!tx) {
+    return `${action} ${debt.person}\n\nSố tiền: ${formatVnd(debt.amount)}\nĐã đánh dấu hoàn tất (không tạo giao dịch ví).`;
+  }
   return `${action} ${debt.person}\n\n${types[tx.type]}: ${money(tx.type, tx.amount)}\nVí: ${debt.walletName}\nMã giao dịch: ${transactionCode(tx.id)}`;
 }
 

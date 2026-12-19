@@ -1,7 +1,7 @@
 import { transactionTypes } from '../utils/format';
 import { AppError } from '../errors';
 import type { RecurringRuleDetail, Transaction, TransactionType } from '../types';
-import { newId } from '../utils/crypto';
+import { deterministicUuid, newId } from '../utils/crypto';
 import { isValidCalendarDate, nowIso } from '../utils/datetime';
 import {
   assertNonEmptyString,
@@ -283,7 +283,7 @@ export async function processDueRecurringRules(
   for (const rule of due) {
     const day = effectiveDayOfMonth(rule.dayOfMonth, year, monthNum);
     const date = `${currentMonth}-${String(day).padStart(2, '0')}`;
-    const id = `rec-${rule.id.slice(0, 12)}-${currentMonth}`;
+    const id = await deterministicUuid(`recurring:${rule.id}:${currentMonth}`);
     try {
       validateTransactionInput({ ...rule, id, date }, walletMap, categoryMap, today);
       candidates.push({ id, date, ruleId: rule.id });

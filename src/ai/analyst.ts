@@ -7,7 +7,7 @@ import {
   type TransactionQuery,
 } from '../db/analysis';
 import { listBudgetsWithUsage } from '../db/budgets';
-import { listDebts, openDebtNet } from '../db/debts';
+import { listDebts } from '../db/debts';
 import { listRecurringRules } from '../db/recurring';
 import { getMonthlyTrend, getPeriodSummary } from '../db/transactions';
 import { listWalletsWithBalances } from '../db/wallets';
@@ -120,10 +120,7 @@ async function factsFor(
   today: string,
 ): Promise<string> {
   if (plan.operation === 'BALANCE') {
-    const [wallets, debtNet] = await Promise.all([
-      listWalletsWithBalances(db, true),
-      plan.walletId ? null : openDebtNet(db),
-    ]);
+    const wallets = await listWalletsWithBalances(db, true);
     const selected = wallets.filter((w) =>
       plan.walletId ? w.id === plan.walletId : !w.isArchived || w.balance,
     );
@@ -132,9 +129,6 @@ async function factsFor(
     if (!plan.walletId) {
       const totalAssets = wallets.reduce((n, w) => n + w.balance, 0);
       lines.push(`Tổng tài sản: ${formatVnd(totalAssets)}`);
-      if (debtNet !== null) {
-        lines.push(`Thực có sau vay nợ: ${formatVnd(totalAssets + debtNet)}`);
-      }
     }
     return ['Số dư hiện tại', ...lines].join('\n');
   }
